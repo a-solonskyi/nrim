@@ -139,6 +139,7 @@ python benchmarks/run_benchmarks.py --out bench    # ~30 min
 ```
 
 Plugin tests require `pupil-labs-neon-player` (Neon Player from source) and are skipped otherwise.
+Setting up that environment: `docs/testing.md`, section 1b.
 
 ## Licence
 

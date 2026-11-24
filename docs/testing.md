@@ -32,6 +32,47 @@ Commands: `pytest` (all, ~4.5 min) or `pytest -m "not slow"`.
 Main environment: Python 3.12.3, OpenCV 5.0.0, NumPy 2.3.5, pandas 3.1.1, PySide6 6.12.0,
 pupil-labs-neon-recording 2.1.6, Neon Player 6.1.1 (source, commit 4fc220a).
 
+## 1b. Neon Player test environment on the Mac (development plan, step 0)
+
+Set up 2026-11-24 on the user's Mac (Apple Silicon, macOS) so that `tests/test_plugin.py` runs
+there instead of being skipped. Neon Player 6.1.1 is installed from source with **its own locked
+dependencies** (`uv.lock`) in a separate environment next to the project (not inside the git
+repo); neon-rim is added to it as an editable install. The project's `.venv` is unchanged.
+
+```bash
+cd ..
+git clone --depth 1 --branch v6.1.1 https://github.com/pupil-labs/neon-player.git neon-player-6.1.1
+cd neon-player-6.1.1
+python3.12 -m venv .venv                       # Neon Player requires Python >= 3.12
+.venv/bin/python -m pip install uv
+.venv/bin/uv sync --frozen --no-dev --python .venv/bin/python
+.venv/bin/uv pip install --python .venv/bin/python -e "../neon-reference-image-mapper[native,test,video]"
+```
+
+Adding neon-rim changed none of Neon Player's locked packages (checked with `uv pip freeze`
+before/after; only neon-rim, pytest, iniconfig, pluggy, pygments were added).
+
+Run (from `neon-reference-image-mapper/`; the plugin tests use `sys.executable`, so pytest must
+be started with this environment's Python):
+
+```bash
+../neon-player-6.1.1/.venv/bin/python -m pytest                       # everything incl. plugin
+../neon-player-6.1.1/.venv/bin/python -m pytest tests/test_plugin.py  # plugin only (~3 min)
+```
+
+Environment: Python 3.12.16, Neon Player 6.1.1 (commit 4fc220a), PySide6 6.11.0, OpenCV 4.13.0
+(opencv-python), NumPy 2.3.5, pandas 3.0.2, pupil-labs-neon-recording 2.1.6.
+
+| environment | result |
+|---|---|
+| Neon Player env, `pytest` (full suite) | **82 passed** in 3 min 26 s (plugin tests: 9 passed, incl. headless localize/export jobs) |
+| project `.venv` (Python 3.13.3, OpenCV 5.1.0, NumPy 2.5.5, pandas 3.1.1), `pytest` | 73 passed, 1 skipped (`test_plugin.py`: Neon Player not installed - expected) |
+
+Note: on macOS the Neon Player environment prints `objc: Class AVFFrameReceiver is implemented in
+both .../av/.dylibs/libavdevice... and .../cv2/.dylibs/libavdevice...` at start-up. It comes from
+Neon Player's own locked dependencies (PyAV and opencv-python both bundle FFmpeg), not from
+neon-rim; it did not affect any test.
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like
