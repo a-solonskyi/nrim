@@ -114,6 +114,26 @@ Use it for manual and real-data checks of the plugin and the CLI (e.g. set the e
 2:15 - 2:40). Like every recording it is read-only input: write outputs elsewhere, never into
 `cat_study/` (Neon Player's own `.neon_player/` subfolder is the only exception, as for any recording).
 
+## 1e. Information buttons (development plan 4a, 2026-11-24)
+
+Changes: a **?** button next to every setting (the property's usual widget plus the button, via
+`property_params(widget=Help())`) and one under the button row; **Help** in the plugin header
+(Neon Player's `header_action`). Both open one help window (Markdown in a `QTextBrowser`). The
+texts live in `src/neon_rim/help_texts.py`; `docs/plugin_help.md` is generated from it, and the
+installer now also copies `docs/*.md` next to the plugin so the Help window links work offline.
+
+| check | how | result |
+|---|---|---|
+| every visible control has an explanation, every text is used | `test_help_buttons_explain_every_control` (offscreen `PropertyForm`, all 11 controls with *Between two events*; clicks every "?" and Help) | passed |
+| docs equal UI texts | `test_docs_page_matches_help_texts` | passed |
+| no sideways scrolling, layout | real Neon Player 6.1.1 window offscreen, plugin section expanded, `QT_SCALE_FACTOR` 1 and 2, *Export window* and *Between two events* | no horizontal scroll bar in all 4 cases. A first version with the "?" inside the button row scrolled by 2 px (row min. width 337 px), so it moved under the row. The "?" next to check boxes first took Neon Player's check-box style (`BoolWidget>QToolButton`); fixed by a wrapper widget |
+| header Help button | same run: clicked | help window opens with all sections |
+| screenshots | same run | `docs/images/neon_player_settings_1x.png`, `docs/images/neon_player_settings_2x_between_events.png` (both updated), `docs/images/neon_player_help_window.png` |
+
+Not checked: texts not yet reviewed by the user; `header_action` is checked only in Neon Player
+6.1.1 (if 6.1.0 lacks it, the Help button is missing there; the "?" buttons do not depend on it);
+links opened from the Help window (they point to local `.md` files and open in the system's default app).
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

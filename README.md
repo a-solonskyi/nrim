@@ -77,7 +77,9 @@ The buttons sit in one row: **Locate** | **Stop** | **Reference view** | **Expor
 with a one-line status under them. Press **Locate**, then **Export**. Progress is shown at the
 bottom of the scene video (the box hides ~15 s after a job ends; switch it off with *Status on
 video*); **Stop** ends a running job (results are saved every 20 s and the next run continues from
-there); a message reports the result or the error when the job ends. The
+there); a message reports the result or the error when the job ends. A **?** next to every
+setting (and under the buttons) explains it; **Help** in the plugin's title bar shows all
+explanations with links to the docs (same texts: [`docs/plugin_help.md`](docs/plugin_help.md)). The
 plugin needs no additional packages (it uses NumPy, pandas and OpenCV shipped with Neon Player).
 
 ## Usage

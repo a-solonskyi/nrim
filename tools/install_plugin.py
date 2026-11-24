@@ -7,7 +7,8 @@ Usage (any Python >= 3.8, standard library only):
     python tools/install_plugin.py --zip FILE.zip  # build a zip to unpack into the plugin folder
 
 The plugin folder ``reference_image_mapper`` receives a copy of the ``neon_rim``
-engine, so nothing has to be pip-installed into Neon Player.
+engine, so nothing has to be pip-installed into Neon Player, and of ``docs/*.md``
+(linked from the plugin's Help window).
 """
 
 import argparse
@@ -29,6 +30,9 @@ def build(dest_parent: Path) -> Path:
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
     shutil.copytree(PLUGIN_SRC, dest, ignore=ignore)
     shutil.copytree(ENGINE_SRC, dest / "neon_rim", ignore=ignore)
+    (dest / "docs").mkdir()
+    for doc in (ROOT / "docs").glob("*.md"):  # linked from the plugin's Help window
+        shutil.copy2(doc, dest / "docs")
     return dest
 
 

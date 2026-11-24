@@ -16,6 +16,8 @@ Thin adapter around the ``neon_rim`` processing engine (vendored next to this fi
   - "Export" (or Neon Player's "Export all"): mapped gaze/fixation CSVs, heatmaps, scanpath
     and validation images for the export window (frames not yet localized are localized
     first), honouring the gaze offset of the Gaze Data plugin;
+* a "?" button next to every setting and a "Help" button in the plugin header; the texts
+  are in ``neon_rim/help_texts.py`` (also ``docs/plugin_help.md``);
 * scene overlay: projected outline of the reference image on localized frames, or the
   rejection reason;
 * timeline row "Reference image localized".
@@ -36,9 +38,9 @@ from enum import Enum
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QSizePolicy, QTextBrowser, QToolButton, QVBoxLayout, QWidget
 from qt_property_widgets.utilities import FilePath, property_params
 from qt_property_widgets.widgets import DynamicComboWidget, PropertyWidget
 
@@ -48,12 +50,14 @@ try:  # vendored copy (installed plugin)
     from .neon_rim import pipeline as rim_pipeline
     from .neon_rim.camera import CameraModel
     from .neon_rim.config import LocalizerConfig, MapperConfig, MappingConfig, config_hash
+    from .neon_rim.help_texts import DOCS, HELP, help_markdown
     from .neon_rim.localization import LOCALIZED, FrameLocalizer, ReferenceModel
     from .neon_rim.mapping import NOT_PROCESSED, LocalizationTable, map_points
 except ImportError:  # development: neon_rim installed as a package
     from neon_rim import pipeline as rim_pipeline
     from neon_rim.camera import CameraModel
     from neon_rim.config import LocalizerConfig, MapperConfig, MappingConfig, config_hash
+    from neon_rim.help_texts import DOCS, HELP, help_markdown
     from neon_rim.localization import LOCALIZED, FrameLocalizer, ReferenceModel
     from neon_rim.mapping import NOT_PROCESSED, LocalizationTable, map_points
 
@@ -224,6 +228,79 @@ class ReferenceView(QWidget):
         self._status.setText(status_text)
 
 
+# ------------------------------------------------------------------------ help
+def docs_dir() -> Path | None:
+    """Markdown docs: copied next to the plugin by the installer, or the source tree's docs/."""
+    here = Path(__file__).resolve().parent
+    for d in (here / "docs", here.parents[1] / "docs"):
+        if (d / "method.md").is_file():
+            return d
+    return None
+
+
+class HelpWindow(QTextBrowser):
+    """One window for all explanations (Help) or one of them ("?" buttons)."""
+
+    instance: "HelpWindow | None" = None
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setOpenExternalLinks(True)
+        self.resize(640, 560)
+
+    @classmethod
+    def show_help(cls, key: str | None = None) -> "HelpWindow":
+        if cls.instance is None:
+            cls.instance = HelpWindow()
+        w = cls.instance
+        if key is None:
+            d = docs_dir()
+            w.setWindowTitle("Reference Image Mapper - help")
+            w.setMarkdown(help_markdown({n: QUrl.fromLocalFile(str(d / n)).toString() for n in DOCS} if d else None))
+        else:
+            title, text = HELP[key]
+            w.setWindowTitle(f"Reference Image Mapper - {title}")
+            w.setMarkdown(f"## {title}\n\n{text}\n")
+        w.show()
+        w.raise_()
+        return w
+
+
+def help_button(key: str) -> QToolButton:
+    b = QToolButton()
+    b.setText("?")
+    b.setToolTip(f"What is '{HELP[key][0]}'?")
+    b.setAccessibleName(f"Help: {HELP[key][0]}")
+    b.clicked.connect(lambda _=False: HelpWindow.show_help(key))
+    return b
+
+
+class Help:
+    """Widget for ``property_params(widget=Help())``: the property's usual widget plus a "?" button."""
+
+    def __init__(self, base: type | None = None) -> None:
+        self.base = base
+
+    def from_property_impl(self, prop: property) -> PropertyWidget:
+        base = self.base or PropertyWidget.get_widget_class_from_value_class(T.get_type_hints(prop.fget)["return"])
+        w = base.from_property_impl(prop)
+        box = QWidget()  # not a direct child: Neon Player styles "BoolWidget>QToolButton" as a checkbox
+        box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(help_button(prop.fget.__name__))
+        w.grid_layout.addWidget(box, 0, w.grid_layout.columnCount())
+        return w
+
+
+class HeaderAction:  # duck-typed like Neon Player's header actions: a button in the plugin's title bar
+    name = "Help"
+
+    @staticmethod
+    def callback(*_: object) -> None:
+        HelpWindow.show_help()
+
+
 class JobControls(PropertyWidget):
     """One compact row of buttons (Locate | Stop | Reference view | Export) and a one-line status."""
 
@@ -250,8 +327,11 @@ class JobControls(PropertyWidget):
             self.buttons[name] = b
         self.status = QLabel()
         self.status.setWordWrap(True)  # long messages wrap instead of being cut off
-        self.grid_layout.addLayout(row, 0, 0)
+        self.grid_layout.addLayout(row, 0, 0, 1, 2)
+        self.grid_layout.setColumnStretch(0, 1)
         self.grid_layout.addWidget(self.status, 1, 0)
+        # "?" under the row, not in it: one more button in the row made the panel scroll sideways
+        self.grid_layout.addWidget(help_button("buttons"), 1, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
 
     def _clicked(self, name: str) -> None:
         if self._plugin is None:
@@ -294,6 +374,7 @@ class ReferenceImageMapperPlugin(Plugin):
     def __init__(self) -> None:
         super().__init__()
         self.render_layer = 5
+        self.header_action = HeaderAction()
         self._reference_image = FilePath("")
         self._range = AnalysisRange.ExportWindow
         self._start_event = ""
@@ -317,7 +398,7 @@ class ReferenceImageMapperPlugin(Plugin):
 
     # ----------------------------------------------------------------- settings
     @property
-    @property_params(dialog_title="Select the reference image", file_filter=IMAGE_FILTER)
+    @property_params(dialog_title="Select the reference image", file_filter=IMAGE_FILTER, widget=Help())
     def reference_image(self) -> FilePath:
         return self._reference_image
 
@@ -331,7 +412,7 @@ class ReferenceImageMapperPlugin(Plugin):
 
     @property
     # short option texts: longer ones (e.g. "Export window (trim marks)") make the settings panel scroll sideways
-    @property_params(widget=DynamicComboWidget, options_source=[
+    @property_params(widget=Help(DynamicComboWidget), options_source=[
         ("Export window", AnalysisRange.ExportWindow),
         ("Between two events", AnalysisRange.BetweenEvents),
         ("Whole recording", AnalysisRange.WholeRecording)])
@@ -344,7 +425,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._range = value
 
     @property
-    @property_params(visibility_source=lambda self: self._range == AnalysisRange.BetweenEvents, visibility_changed_signal="changed")
+    @property_params(visibility_source=lambda self: self._range == AnalysisRange.BetweenEvents, visibility_changed_signal="changed", widget=Help())
     def start_event(self) -> str:
         return self._start_event
 
@@ -353,7 +434,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._start_event = str(value).strip()
 
     @property
-    @property_params(visibility_source=lambda self: self._range == AnalysisRange.BetweenEvents, visibility_changed_signal="changed")
+    @property_params(visibility_source=lambda self: self._range == AnalysisRange.BetweenEvents, visibility_changed_signal="changed", widget=Help())
     def end_event(self) -> str:
         return self._end_event
 
@@ -362,7 +443,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._end_event = str(value).strip()
 
     @property
-    @property_params(widget=DynamicComboWidget, options_source=[
+    @property_params(widget=Help(DynamicComboWidget), options_source=[
         ("Interpolate", SyncMethod.Interpolate),
         ("Nearest frame", SyncMethod.Nearest),
         ("Previous frame", SyncMethod.Backward)])
@@ -374,7 +455,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._sync = value
 
     @property
-    @property_params(min=1, max=5)
+    @property_params(min=1, max=5, widget=Help())
     def speed_vs_accuracy(self) -> int:
         """1 = fastest (screening) ... 5 = most accurate (default)."""
         return self._quality
@@ -391,7 +472,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._set_status(f"speed/accuracy {value} = {QUALITY_LEVELS[value][2]}")
 
     @property
-    @property_params(min=1, max=MAX_CORES, label="CPU cores")
+    @property_params(min=1, max=MAX_CORES, label="CPU cores", widget=Help())
     def cpu_cores(self) -> int:
         """CPU cores used by jobs (fewer = slower, but the computer stays responsive)."""
         return self._cores
@@ -426,6 +507,7 @@ class ReferenceImageMapperPlugin(Plugin):
         return QUALITY_LEVELS[self._quality][0]
 
     @property
+    @property_params(widget=Help())
     def show_outline(self) -> bool:
         return self._show_outline
 
@@ -435,7 +517,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self.changed.emit()
 
     @property
-    @property_params(label="Status on video")
+    @property_params(label="Status on video", widget=Help())
     def show_status_on_video(self) -> bool:
         """Show job progress and results in a box on the scene video (hides ~15 s after a job ends)."""
         return self._show_status
@@ -446,7 +528,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._safe_scene_update()
 
     @property
-    @property_params(label="Validation video")
+    @property_params(label="Validation video", widget=Help())
     def export_validation_video(self) -> bool:
         return self._validation_video
 

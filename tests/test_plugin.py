@@ -124,6 +124,38 @@ def test_settings_panel_layout(plugin_module):
     form.close()
 
 
+def test_help_buttons_explain_every_control(plugin_module):
+    """Development plan 4a: a "?" next to every setting and the button row, a Help button in the header."""
+    from PySide6.QtWidgets import QApplication, QToolButton
+    from qt_property_widgets.widgets import PropertyForm
+
+    mod = plugin_module
+    p = mod.ReferenceImageMapperPlugin()
+    p.analyse = mod.AnalysisRange.BetweenEvents  # show the event fields too
+    form = PropertyForm(p)
+    form.show()
+    QApplication.processEvents()
+    shown = {name for name, wd in form.property_widgets.items() if wd.isVisible()}
+    assert "start_event" in shown and len(shown) == 11
+    keys = set()
+    for name in shown:
+        q = [b for b in form.property_widgets[name].findChildren(QToolButton) if b.text() == "?"]
+        assert len(q) == 1, name
+        q[0].click()
+        win = mod.HelpWindow.instance
+        title, text = mod.HELP["buttons" if name == "job_controls" else name]
+        assert win.isVisible() and title in win.windowTitle() and text.split()[2] in win.toPlainText()
+        keys.add("buttons" if name == "job_controls" else name)
+    assert keys == set(mod.HELP)  # every text is used, every control has one
+    assert p.header_action.name == "Help"
+    p.header_action.callback()
+    whole = mod.HelpWindow.instance.toPlainText()
+    assert all(title in whole for title, _ in mod.HELP.values()) and "method.md" in whole
+    assert mod.docs_dir() == ROOT / "docs"
+    form.close()
+    mod.HelpWindow.instance.close()
+
+
 def test_outline_segments_split_at_nan(plugin_module):
     pts = np.array([[0, 0], [1, 1], [np.nan, np.nan], [2, 2], [3, 3], [4, 4], [np.nan, 1]])
     segs = plugin_module.outline_segments(pts)
@@ -178,6 +210,7 @@ def test_install_script_vendors_engine(tmp_path):
     subprocess.run([sys.executable, str(ROOT / "tools" / "install_plugin.py"), "--target", str(tmp_path)], check=True, capture_output=True)
     d = tmp_path / "reference_image_mapper"
     assert (d / "__init__.py").exists() and (d / "neon_rim" / "pipeline.py").exists()
+    assert (d / "docs" / "method.md").exists() and (d / "neon_rim" / "help_texts.py").exists()  # Help window links
     subprocess.run([sys.executable, str(ROOT / "tools" / "install_plugin.py"), "--zip", str(tmp_path / "p.zip")], check=True, capture_output=True)
     names = zipfile.ZipFile(tmp_path / "p.zip").namelist()
     assert "reference_image_mapper/__init__.py" in names and "reference_image_mapper/neon_rim/localization.py" in names

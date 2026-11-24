@@ -1,0 +1,99 @@
+# Reference Image Mapper (planar) - help
+
+## Reference image
+
+The picture to look for in the scene video: a photo or scan of a **flat** target (poster, page,
+screen, painting). Its pixels define the coordinate system of all exported gaze positions.
+
+* Use a sharp, well-lit, straight-on (frontal) image of the whole target, cropped to the target.
+* Works poorly for 3D objects (shelves, displays), very low-texture or repetitive images, and
+  photos taken at an angle.
+
+## Analyse
+
+Which part of the recording *Locate* analyses.
+
+* **Export window** (default): between the trim marks of Neon Player's timeline. *Export* always
+  uses the export window.
+* **Between two events**: from the first *Start event* to the next *End event* after it.
+* **Whole recording**: every frame (slow for long recordings: ~0.1 s per frame at level 5 on 4 cores).
+
+Frames already analysed (same image and resolution) are reused, so the range can be extended later.
+
+## Start event
+
+Name of the event that starts the analysed span (as shown in the Events plugin, or recorded on the
+phone, e.g. `recording.begin`). The first occurrence is used. Shown only for *Analyse = Between two
+events*.
+
+## End event
+
+Name of the event that ends the analysed span: the first occurrence **after** the start event.
+Shown only for *Analyse = Between two events*.
+
+## Sync
+
+How 200 Hz gaze samples are matched to the ~30 Hz scene frames.
+
+| option | rule | timing error |
+|---|---|---|
+| **Interpolate** (default) | blends the two frames around the sample; both must be localized, within 50 ms | small |
+| **Nearest frame** | closest frame within 50 ms | up to ~17 ms |
+| **Previous frame** | latest frame at or before the sample (Neon Player's convention) | up to ~33 ms |
+
+Measured on a synthetic recording with head movement: median / 95th-percentile error 0.23 / 1.17 px
+(Interpolate) vs. 2.65 / 7.3 px (Nearest frame). Samples that cannot be matched stay unmapped.
+
+## Speed vs accuracy
+
+Trades accuracy for speed (measured on synthetic recordings, 4 CPU cores):
+
+| level | frames | resolution | relative speed | median / p95 error, fast head motion [px] | found, distant target |
+|---|---|---|---|---|---|
+| 5 (default) | all | 100 % | 1x | 0.6 / 1.6 | 99 % |
+| 4 | all | 75 % | ~1.6x | 0.7 / 1.6 | 97 % |
+| 3 | every 2nd | 75 % | ~3x | 1.8 / 4.3 | 97 % |
+| 2 | every 3rd | 75 % | ~4.5x | 3.3 / 9.2 | 99 % |
+| 1 | every 6th | 50 % | ~14x | 13.8 / 36.2 | 18 % |
+
+Skipping frames costs accuracy during head movement; lower resolution loses small or distant
+targets. Use 5 for final data; 1 only to find where the image appears.
+
+## CPU cores
+
+CPU cores used by *Locate* and *Export*. More cores = faster; fewer keep the computer responsive.
+Default: all but one. Results do not depend on this setting.
+
+## Show outline
+
+Draws the outline of the localized reference image on the scene video (green), or the reason why a
+frame was not localized (red text). Display only; does not change results.
+
+## Status on video
+
+Shows job progress and the last result in a box on the scene video. The box hides ~15 s after a
+job ends. The same text appears in the status line under the buttons.
+
+## Validation video
+
+*Export* also writes `validation.mp4`: scene frame with the projected outline and gaze next to the
+reference image with the mapped gaze, every 2nd frame. Slower and larger; use it to check the
+mapping by eye. `validation_frames.png` (8 frames) is always written.
+
+## Buttons
+
+* **Locate**: finds the reference image in the part chosen under *Analyse* (background job).
+  Progress shows on the scene video; a message reports the result. Results are saved every 20 s.
+* **Stop**: stops the running job. Work done so far is kept; *Locate* continues from there.
+* **Reference view**: opens a window with the reference image and the mapped gaze of the current
+  frame (follows playback).
+* **Export** (or Neon Player's *Export all*): writes mapped gaze and fixation CSVs, heatmaps,
+  scanpath and validation images for the **export window** to `<folder>/reference_image_mapper`.
+  Frames not yet localized are localized first. The gaze offset of the Gaze Data plugin is applied.
+* **Help** (plugin header): all of these explanations in one window.
+
+## Documentation
+
+* `docs/method.md`: how it works, measured accuracy and limitations
+* `docs/output_format.md`: every exported file and column
+* `docs/validation_guide.md`: how to validate with your own recordings
