@@ -52,7 +52,7 @@ measured; if an item goes badly at the recommended level, raise the effort one s
   Start/End event, Sync (Interpolate / Nearest / Backward), Speed vs accuracy (levels 1-5 with the
   measured table), CPU cores, Show outline, Export validation video, every button.
 * Acceptance: every visible control has an explanation; texts reviewed by the user for clarity.
-* **Done 2026-11-24** (`docs/testing.md` 1e), except the user's review of the texts (open).
+* **Done 2026-11-24** (`docs/testing.md` 1e); texts reviewed and approved by the user (2026-11-24).
   Texts: `src/neon_rim/help_texts.py` = `docs/plugin_help.md`. Deviation: the "?" for the four
   buttons sits under the button row, next to the status line (in the row it made the panel
   scroll sideways by 2 px); the buttons also keep their tooltips.

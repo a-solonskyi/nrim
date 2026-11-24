@@ -130,7 +130,7 @@ installer now also copies `docs/*.md` next to the plugin so the Help window link
 | header Help button | same run: clicked | help window opens with all sections |
 | screenshots | same run | `docs/images/neon_player_settings_1x.png`, `docs/images/neon_player_settings_2x_between_events.png` (both updated), `docs/images/neon_player_help_window.png` |
 
-Not checked: texts not yet reviewed by the user; `header_action` is checked only in Neon Player
+Texts reviewed and approved by the user (`docs/plugin_help.md`, 2026-11-24). Not checked: `header_action` is checked only in Neon Player
 6.1.1 (if 6.1.0 lacks it, the Help button is missing there; the "?" buttons do not depend on it);
 links opened from the Help window (they point to local `.md` files and open in the system's default app).
 
