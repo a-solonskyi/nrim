@@ -1,0 +1,226 @@
+# Development plan (v0.5 - v1.0)
+
+Written 2026-11-24 after v0.4.0 (speed/accuracy sliders) was confirmed working by the user in
+Neon Player 6.1.1. Each item lists goal, design, deliverables, acceptance criteria (how we know
+it is done and correct), risks, size, and the recommended Claude Code setup.
+
+Sizes: S = one working session, M = 2-4 sessions, L = 5+ sessions (rough, for planning only).
+
+## How to use this plan with Claude Code
+
+* Work on **one item per session**, in the order of section "Order and dependencies".
+* Start the session in the project folder and say: *"Implement item N of docs/development_plan.md.
+  Follow its acceptance criteria. Run the full test suite at the end and update docs/testing.md."*
+* Every item must keep the project's rules: no fabricated mappings, recordings never modified,
+  every new number in outputs documented in `docs/output_format.md`, tests for every behaviour.
+* **One-time step 0 (local Mac, Sonnet 5.5, medium):** install Neon Player 6.1.1 *from source* into
+  a separate environment so that the plugin tests (`tests/test_plugin.py`) also run on the Mac
+  (they are skipped today). Without this, plugin changes can only be checked by hand.
+
+### Model and setting recommendations (summary)
+
+| item | model | effort | ultracode | why |
+|---|---|---|---|---|
+| 0 Neon Player test environment | Sonnet 5.5 | medium | off | routine setup |
+| 4 UI improvements | Sonnet 5.5 | high | off | well-defined UI work; HTML export part may use Opus 5.5 |
+| 7 Reference image checker | Sonnet 5.5 | high | off | straightforward, reuses existing code |
+| 1 AOIs and AOI statistics | Opus 5.5 | high | off | metric definitions must be exactly right |
+| 2 Batch processing | Opus 5.5 | high | off | many edge cases (missing data, resume, pooling) |
+| 3 Faster screening | Fable 5.2 | xhigh | off | algorithm design plus careful benchmarking |
+| 5 Review and correction | Opus 5.5 or Fable 5.2 | high | off | complex interaction + audit trail |
+| 6 Filling gaps (tracking) | Fable 5.2 | xhigh | off | can silently create wrong data if done carelessly |
+
+**Ultracode** (official docs: it makes Claude plan each substantive task as a workflow of many
+parallel subagents; every request then uses more tokens and takes longer; on a subscription it
+reaches usage limits sooner). Recommended **off** for all items: the items mostly edit the same few
+files (plugin, pipeline), where parallel agents would conflict, and items 3 and 6 rely on timing
+benchmarks that are invalid if several agents load the CPU at the same time. A single, careful
+session at the effort level above is the better fit. Model/effort choices are a judgement, not
+measured; if an item goes badly at the recommended level, raise the effort one step.
+
+---
+
+## 4. UI improvements (do first: small, visible, unblocks the rest)
+
+**4a. Information buttons**
+* Design: a small "?" button next to every setting that opens a short explanation (what it does,
+  default, trade-off, measured numbers where we have them, e.g. the speed/accuracy table). Plus one
+  **Help** button in the plugin header that opens a help window with all explanations and links
+  to the docs. Implementation: custom label widgets via `qt_property_widgets` (`property_params(widget=...)`)
+  or tooltips on the form labels; texts live in one Python dict so docs and UI stay identical.
+* Settings to explain: Reference image, Analyse (ExportWindow / BetweenEvents / WholeRecording),
+  Start/End event, Sync (Interpolate / Nearest / Backward), Speed vs accuracy (levels 1-5 with the
+  measured table), CPU cores, Show outline, Export validation video, every button.
+* Acceptance: every visible control has an explanation; texts reviewed by the user for clarity.
+
+**4b. Heatmap colour palettes**
+* Options: single-hue sequential ramps (blue - default, orange, green, purple, grey) and
+  perceptually uniform multi-hue maps (viridis, magma, inferno, cividis). Rainbow/jet are
+  deliberately *not* offered (not perceptually ordered; create false boundaries) - the "?" text says why.
+* Also expose: smoothing (sigma, in px or % of image), opacity, background (grey/colour).
+* Same options for the CLI (`--heatmap-palette`, `--heatmap-sigma-px`).
+* Acceptance: every palette renders with a legend; colourblind-safe palettes marked; test that the
+  density values are identical across palettes (only colours change).
+
+**4c. Interactive HTML export**
+* One self-contained file (`report.html`, works offline, no internet links) per export with:
+  reference image + heatmap layer (switch: fixation duration / count / gaze dwell; palette; opacity
+  slider), scanpath layer with hover info per fixation (id, start, duration, mapped samples),
+  play-through of fixations in time, time-range filter, coverage timeline, summary numbers with
+  denominators, AOI layer and AOI table once item 1 exists, links to the CSV files.
+* Pure HTML + inline JavaScript/SVG/canvas; data embedded as JSON; size target < 15 MB.
+* Acceptance: opens in Safari/Chrome on the Mac without network; numbers equal those in the CSVs
+  (automated check); screenshot test of the page.
+
+**4d. Layout fixes (from the 2026-11-24 screenshot)**
+* Buttons: replace the large "title + button" blocks with one compact row of buttons
+  (Locate | Stop | Reference view | Export) and a one-line status under it.
+* Show *Start event / End event* only when *Analyse = BetweenEvents* (`visibility_source`).
+* Labels: "CPU cores" (not "Cpu cores"); clearer option names in drop-downs (e.g. "Export window
+  (trim marks)" instead of "ExportWindow").
+* Status box on the video: auto-hide after ~15 s after a job ends (setting "Show status on video").
+* Reference image file dialog filtered to images (`file_filter`).
+* Acceptance: screenshot of the settings panel at 1x and Retina scaling; no truncated labels.
+
+Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet struggles).
+
+---
+
+## 7. Reference image checker
+
+* **Goal:** before a long run, tell whether each reference image can be found, and why not.
+* **Checks per image:** resolution; number and spatial spread of features (texture map showing
+  areas too plain to detect); blur (Laplacian variance); repetitiveness (share of features whose
+  best match inside the same image is almost as good as their second best - repeated products);
+  transparent/empty borders; and a **simulated detectability test**: the synthetic renderer that
+  already exists places the image at several distances and angles into Neon-like views and reports
+  e.g. "detectable down to 15 % of frame width and 45 deg viewing angle".
+* **Output:** traffic light (good / risky / unlikely) + concrete advice (photograph frontally,
+  higher resolution, crop to the flat part, same lighting as in the store); HTML for a whole folder;
+  warning in the plugin when a weak image is selected; `neon-rim check-references FOLDER`.
+* **Validation with real data:** run on the 40 images of the p004 screening (9 found, 31 not) and
+  report how well the traffic light predicts which were found (contingency table). This is a real
+  check, not only synthetic.
+* Acceptance: synthetic poster = good, low-texture and repetitive images = unlikely; agreement
+  with the p004 outcome reported honestly (whatever it is).
+* Size: S-M. Model: Sonnet 5.5, high.
+
+---
+
+## 1. AOIs and AOI statistics
+
+* **Defining AOIs:** draw rectangles and polygons on the reference image in the plugin's
+  *Reference view* window (click points, name, colour; edit/delete), or import a file. Saved next
+  to the reference image as `<image name>.aois.json` so that plugin, CLI and batch use the same
+  AOIs. Optional: create AOIs as a grid (e.g. 3 x 3) automatically.
+* **Assignment rules (documented, configurable):** a fixation belongs to an AOI if its mapped
+  position lies inside (default), or if >= 50 % of its mapped gaze samples lie inside; overlapping
+  AOIs: report all (no hidden priority); optional margin in px for borderline fixations.
+* **Metrics per recording x AOI** (long format for R): AOI hit (0/1); time to first fixation
+  (from window start; with a *censored* flag when never fixated, for survival models); first
+  fixation duration; number of fixations; total fixation duration; gaze-sample dwell; number of
+  visits and revisits; share of dwell on the reference; **exposure time** (how long the reference
+  was localized) and dwell relative to exposure - essential because unmapped time is unknown time.
+  Optional: AOI transition matrix (from-to counts).
+* **Outputs:** `aoi_metrics.csv`, `aoi_fixations.csv` (fixation-level assignment), AOI outlines on
+  heatmap/scanpath/HTML, AOI table in the plugin.
+* **Acceptance:** synthetic recordings with AOIs whose true metrics are known exactly from ground
+  truth (TTFF, dwell, counts) - computed metrics match within one gaze sample interval; R snippet
+  in the docs reading the file and fitting an example model.
+* Size: M. Model: Opus 5.5, high.
+
+---
+
+## 2. Batch processing of a whole study
+
+* **Inputs:** a study folder (many native or Pupil Cloud recordings), one or more reference images
+  (+ their AOI files), optional `participants.csv` (recording id -> participant, condition, any
+  covariates), optional events defining the analysis window per recording.
+* **Processing:** one recording at a time, all references per recording in one pass (reuses the
+  screening idea), resumable (finished recordings skipped; a crash never loses finished work),
+  log per recording, speed/accuracy level and cores as in the plugin.
+* **Outputs:** combined `gaze_mapped.csv`, `fixations_mapped.csv`, `aoi_metrics.csv` with
+  participant/condition columns; **data-quality table** per recording (worn %, localization
+  coverage, mapping coverage, calibration status) with configurable exclusion rules (reported, not
+  silently applied); **pooled heatmaps** with an explicit weighting choice: equal weight per
+  participant (average of per-participant normalised maps) or per observation (sum); per-condition
+  heatmaps; one study report (HTML).
+* **Where:** command line (`neon-rim batch STUDY_FOLDER REFERENCES -o OUT --participants participants.csv`)
+  - Neon Player opens one recording at a time, so batch work does not fit inside the plugin.
+* **Acceptance:** synthetic study of 6 recordings x 2 conditions with known effects; pooled maps
+  verified numerically; interrupted run resumes; one missing/corrupt recording is reported, the
+  rest completes.
+* Size: M. Model: Opus 5.5, high. Depends on item 1 for AOI metrics (can start without it).
+
+---
+
+## 3. Faster screening
+
+* **Measured baseline:** p004, 21.5 min, 40 references, every 3rd frame at 50 %: 3 h 13 min on the
+  M3 Pro (1.14 s per analysed frame).
+* **Candidate speed-ups (each benchmarked, kept only if it pays off):**
+  1. *Coarse-to-fine in time:* screen every ~12th frame, then analyse densely only around frames
+     where an image was found or nearly found (references are visible for seconds, not single frames).
+  2. *Pre-selection:* a cheap global similarity per frame picks the few most likely references;
+     detailed matching runs only for those.
+  3. *Cheaper matching:* approximate nearest-neighbour search (FLANN) instead of brute force; fewer
+     scene keypoints at screening resolution.
+  4. *Skip frames without useful gaze* (headset not worn, blinks) - optional, changes what is reported.
+  5. Screening inside the plugin (button "Screen folder of images") with the same HTML report.
+* **Acceptance (real data, run on the Mac because the recording stays private):** compared with the
+  existing p004 screening result as reference, >= 4x faster while keeping >= 95 % of the found
+  frames and all 9 found images (or an explicit list of what was lost). Benchmarks run one at a time
+  (timings are invalid when several jobs share the CPU).
+* Size: M. Model: Fable 5.2, xhigh.
+
+---
+
+## 5. Review and correction
+
+* **Review queue** in Neon Player: step through items sorted by doubt (borderline detections with
+  25-30 matches, `possibly occluded`, high fixation dispersion, isolated detections); keys:
+  accept / reject / skip; jump to the frame; side-by-side view.
+* **Corrections:** reject a frame's detection; move a fixation to its correct position by clicking
+  in the reference view; add a missing fixation mapping manually.
+* **Audit trail:** `corrections.csv` (item, original value, corrected value, reviewer, time,
+  reason); fully reversible; exports gain a `corrected` column and use corrections; the summary
+  reports how many items were corrected. Original automatic results are never overwritten.
+* **Optional:** second reviewer and agreement statistics (Cohen's kappa) for publication.
+* **Acceptance:** scripted Qt tests of accept/reject/move; export with and without corrections;
+  undo restores the original exactly; manual test by the user on p004.
+* Size: L. Model: Opus 5.5 high (Fable 5.2 high if the interaction logic gets complicated).
+  Benefits from item 1 (corrections change AOI metrics).
+
+---
+
+## 6. Filling gaps during head movement
+
+* **Method:** from each localized frame, track its inlier points into neighbouring frames that
+  failed (optical flow, Lucas-Kanade), re-estimate the homography, and accept only if strict checks
+  pass: forward-backward tracking error, number of tracked points, photometric score, maximum gap
+  length (e.g. <= 10 frames), agreement when tracking from both sides of a gap.
+* **Status:** such frames get their own status `tracked` (never `localized`); gaze rows show it,
+  so analyses can include or exclude them. Off by default until validated.
+* **Bonus:** the same tracking can fill frames skipped at lower speed/accuracy levels, which may
+  make level 2-3 nearly as accurate as level 5 (to be measured).
+* **Acceptance:** synthetic benchmark (fast motion, look-away, occlusion, blur): coverage gain
+  reported together with error of tracked frames; tracked frames must meet the same error
+  tolerance as localized ones (median <= 1 px, no error > 20 px), otherwise the defaults are
+  tightened; then a check on a real recording by the user via the validation video.
+* Size: M. Model: Fable 5.2, xhigh.
+
+---
+
+## Order and dependencies
+
+1. **Step 0** - Neon Player source test environment on the Mac (S).
+2. **4. UI** (M) - quick visible gains; 4c (interactive HTML) also becomes the place where AOIs show.
+3. **7. Reference checker** (S-M) - saves hours before every long run.
+4. **1. AOIs** (M) - the core neuromarketing output.
+5. **2. Batch** (M) - turns single recordings into a study dataset.
+6. **3. Faster screening** (M) - makes batch and screening practical for long recordings.
+7. **6. Gap filling** (M) - more coverage; possibly faster high-quality runs.
+8. **5. Review and correction** (L) - last, because it builds on AOIs and on the final outputs.
+
+Still outstanding and independent of all items: the **real-data validation** with the dot poster
+(`docs/validation_guide.md`) - needed before publishing any accuracy-dependent result.

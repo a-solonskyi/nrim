@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "neon-rim"
+version = "0.4.0"
+description = "Offline reference image mapper for Pupil Labs Neon recordings (planar targets, feature matching + homography)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    # Any of opencv-python / opencv-python-headless / opencv-contrib-python >= 4.5.1
+    # provides the required cv2 module (SIFT and USAC/MAGSAC). It is intentionally not
+    # pinned here to a specific distribution so that an existing installation (for
+    # example the one bundled with Neon Player) is reused. Install one explicitly,
+    # e.g. `pip install "neon-rim[opencv]"`.
+]
+
+[project.optional-dependencies]
+opencv = ["opencv-python-headless>=4.5.1"]
+# Reading Neon *native* recordings (the format Neon Player opens).
+native = ["pupil-labs-neon-recording>=2.0"]
+# H.264 validation videos that play in web browsers (otherwise MPEG-4 via OpenCV).
+video = ["av>=12"]
+test = ["pytest>=8"]
+bench = ["tabulate>=0.9"]
+
+[project.scripts]
+neon-rim = "neon_rim.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/neon_rim"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: longer-running accuracy benchmarks (deselect with -m 'not slow')",
+    "neon_player: requires Neon Player (pupil-labs-neon-player) to be importable",
+    "public_data: uses optional public data sets placed in tests/public_data",
+]
+addopts = "-ra"

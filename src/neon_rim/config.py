@@ -1,0 +1,122 @@
+"""Configuration of the mapper. Every threshold that decides whether data are kept or
+rejected lives here, is written to ``summary.json`` with each run, and can be changed
+from the command line or the Neon Player plugin."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, fields
+
+
+@dataclass(frozen=True)
+class LocalizerConfig:
+    """Reference-image localization in a single scene frame."""
+
+    # --- features (SIFT)
+    ref_max_side: int = 1280  # reference is analysed at this working size (long side, px)
+    max_ref_features: int = 6000
+    max_scene_features: int = 8000
+    scene_scale: float = 1.0  # <1 analyses down-scaled frames (faster; small/distant targets are lost)
+    root_sift: bool = True  # Hellinger-normalised descriptors (Arandjelovic & Zisserman, 2012)
+    # --- matching
+    ratio_test: float = 0.8  # Lowe's ratio; lower = stricter
+    mutual_check: bool = True  # keep only mutually nearest neighbours
+    # --- robust estimation
+    ransac_threshold_px: float = 3.0  # max reprojection error of an inlier (undistorted scene px)
+    ransac_max_iters: int = 5000
+    ransac_confidence: float = 0.999
+    # --- acceptance criteria (a frame is "localized" only if ALL are met)
+    min_matches: int = 12
+    min_inliers: int = 25  # 15 accepted frames with up to 30 px scene error in the synthetic benchmark; 25 removed them (0.2 % accurate frames lost)
+    min_inlier_ratio: float = 0.15
+    max_reproj_rmse_px: float = 2.5
+    min_inlier_coverage: float = 0.04  # convex hull of inliers / reference area
+    min_apparent_side_px: float = 40.0  # shortest projected side of the reference in the frame
+    max_anisotropy: float = 8.0  # max local stretch ratio of the mapping (rejects grazing views)
+    # --- dense photometric verification (independent of the sparse features)
+    photometric_check: bool = True
+    min_photometric_score: float = 0.35  # upper-quartile local ZNCC between rectified frame and reference
+    min_photometric_cells: int = 6  # below this many textured cells the check is skipped
+    similarity_grid_side: int = 128  # long side (px) of the low-resolution comparison image
+    similarity_cell: int = 8  # cell size (px) of the local similarity grid
+
+    def __post_init__(self) -> None:
+        if not 0 < self.ratio_test <= 1:
+            raise ValueError("ratio_test must be in (0, 1]")
+        if not 0 < self.scene_scale <= 1:
+            raise ValueError("scene_scale must be in (0, 1]")
+        if self.min_inliers < 8:
+            raise ValueError("min_inliers below 8 is not supported (4 points define a homography exactly)")
+
+
+@dataclass(frozen=True)
+class MappingConfig:
+    """Gaze/fixation mapping and synchronisation."""
+
+    # How a gaze sample is assigned to scene frames:
+    #   "interpolate" (default): the sample is mapped through the two scene frames that
+    #                  bracket it in time (both must be localized) and the two results are
+    #                  blended linearly by time. This compensates head motion between
+    #                  frames; on synthetic data it reduced the median error ~8-fold.
+    #                  Samples without two localized bracketing frames stay unmapped
+    #                  (status bracket_not_localized) unless interpolation_fallback=True.
+    #   "nearest":     frame closest in time (max. timing error half a frame interval)
+    #   "backward":    most recent frame at or before the sample (Neon Player's convention)
+    sync: str = "interpolate"
+    # With "interpolate": map samples whose bracketing frames are not both localized
+    # through the nearest localized frame instead of leaving them unmapped. Off by
+    # default: such samples occur mainly during fast head motion and carried gross
+    # errors (median 11-30 px, up to ~280 px) in the synthetic benchmarks.
+    interpolation_fallback: bool = False
+    max_frame_offset_ms: float = 50.0  # samples further away from any frame are not mapped
+    min_fixation_mapped_fraction: float = 0.5  # below: fixation is "partially_mapped"
+    occlusion_similarity_threshold: float = 0.3  # local similarity below this flags "possibly occluded"
+    gaze_offset_px: tuple[float, float] = (0.0, 0.0)  # optional constant offset added to scene gaze
+
+    def __post_init__(self) -> None:
+        if self.sync not in ("nearest", "backward", "interpolate"):
+            raise ValueError("sync must be 'nearest', 'backward' or 'interpolate'")
+
+
+@dataclass(frozen=True)
+class HeatmapConfig:
+    weighting: str = "fixation_duration"  # "gaze", "fixation_count" or "fixation_duration"
+    sigma_frac: float = 0.025  # Gaussian sigma as a fraction of the reference image's long side
+    sigma_px: float | None = None  # absolute sigma in reference px (overrides sigma_frac)
+    background: str = "gray"  # "gray" (muted reference, default) or "color"
+    max_alpha: float = 0.9
+
+    def __post_init__(self) -> None:
+        if self.weighting not in ("gaze", "fixation_count", "fixation_duration"):
+            raise ValueError("weighting must be 'gaze', 'fixation_count' or 'fixation_duration'")
+
+
+@dataclass(frozen=True)
+class MapperConfig:
+    localizer: LocalizerConfig = LocalizerConfig()
+    mapping: MappingConfig = MappingConfig()
+    heatmap: HeatmapConfig = HeatmapConfig()
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "MapperConfig":
+        def build(kls, d):
+            known = {f.name for f in fields(kls)}
+            unknown = set(d) - known
+            if unknown:
+                raise ValueError(f"unknown {kls.__name__} option(s): {sorted(unknown)}")
+            return kls(**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items()})
+
+        return cls(
+            localizer=build(LocalizerConfig, data.get("localizer", {})),
+            mapping=build(MappingConfig, data.get("mapping", {})),
+            heatmap=build(HeatmapConfig, data.get("heatmap", {})),
+        )
+
+
+def config_hash(cfg: LocalizerConfig) -> str:
+    """Stable hash of the localizer settings (used to validate cached localizations)."""
+    return hashlib.sha256(json.dumps(asdict(cfg), sort_keys=True).encode()).hexdigest()[:16]

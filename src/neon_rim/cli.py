@@ -1,0 +1,219 @@
+"""Command-line interface: ``neon-rim map | frame | config | synth``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+
+from . import __version__
+from .config import MapperConfig
+
+
+def _progress_printer():
+    state = {"stage": None, "t": 0.0}
+
+    def progress(stage: str, frac: float) -> None:
+        now = time.time()
+        if stage != state["stage"] or now - state["t"] > 2 or frac >= 1:
+            print(f"  {stage}: {100 * frac:5.1f} %", file=sys.stderr, flush=True)
+            state.update(stage=stage, t=now)
+
+    return progress
+
+
+def _build_config(args) -> MapperConfig:
+    cfg = MapperConfig()
+    if args.config:
+        cfg = MapperConfig.from_dict(json.loads(Path(args.config).read_text()))
+    loc, mp, hm = cfg.localizer, cfg.mapping, cfg.heatmap
+    if args.scene_scale is not None:
+        loc = replace(loc, scene_scale=args.scene_scale)
+    if args.sync:
+        mp = replace(mp, sync=args.sync)
+    if args.heatmap_sigma_px is not None:
+        hm = replace(hm, sigma_px=args.heatmap_sigma_px)
+    return MapperConfig(loc, mp, hm)
+
+
+def cmd_map(args) -> int:
+    from .pipeline import run  # noqa: PLC0415
+
+    cfg = _build_config(args)
+    window = None
+    if args.start_ns is not None or args.end_ns is not None:
+        window = (args.start_ns if args.start_ns is not None else -(2**62), args.end_ns if args.end_ns is not None else 2**62)
+    res = run(
+        args.recording, args.reference, args.output, cfg, window=window, start_event=args.start_event,
+        end_event=args.end_event, validation_video=not args.no_video, cache_dir=None if args.no_cache else "auto",
+        workers=args.workers, missing_calibration=args.missing_calibration,
+        allow_frame_count_mismatch=args.allow_frame_count_mismatch, progress=None if args.quiet else _progress_printer(),
+        frame_step=args.frame_step,
+    )
+    s = res.summary
+    loc, gz = s["localization"], s["gaze"]
+    print(f"recording {s['recording']['recording_id']} ({s['recording']['format']}), camera calibration: {s['camera']['calibration_status']}")
+    print(f"frames localized: {loc['frames_localized']} / {loc['frames_in_window']} ({100 * (loc['localization_coverage'] or 0):.1f} %)")
+    print(f"gaze samples mapped: {gz['mapped']} / {gz['samples_in_window']} ({100 * (gz['mapping_coverage'] or 0):.1f} %), "
+          f"inside reference image: {gz['mapped_inside_reference']}")
+    if s.get("fixations"):
+        f = s["fixations"]
+        print(f"fixations mapped: {f['mapped']} / {f['fixations_in_window']}, inside reference image: {f['mapped_inside_reference']}")
+    for w in s["recording"]["warnings"]:
+        print(f"WARNING: {w}")
+    print(f"outputs: {res.out_dir}  (check validation_frames.png / validation.mp4 before using the data)")
+    return 0
+
+
+def cmd_frame(args) -> int:
+    """Render the side-by-side validation view for single frames of a finished run."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    import pandas as pd  # noqa: PLC0415
+
+    from .localization import FrameLocalizer, ReferenceModel  # noqa: PLC0415
+    from .mapping import LocalizationTable  # noqa: PLC0415
+    from .recording import load_recording  # noqa: PLC0415
+    from .validation import ValidationRenderer  # noqa: PLC0415
+
+    run_dir = Path(args.run)
+    summary = json.loads((run_dir / "summary.json").read_text())
+    cfg = MapperConfig.from_dict(summary["config"])
+    rec = load_recording(summary["recording"]["path"], missing_calibration={
+        "missing_used_typical": "typical", "missing_not_corrected": "none"}.get(summary["camera"]["calibration_status"], "error"))
+    ref_file = next(run_dir.glob("reference_image.*"))
+    ref = ReferenceModel.from_file(ref_file, cfg.localizer)
+    cache = Path(summary["localization"]["cache"]["dir"] or run_dir / ".cache")
+    table = LocalizationTable.load(cache)
+    gaze = pd.read_csv(run_dir / "gaze_mapped.csv")
+    renderer = ValidationRenderer(ref.image, FrameLocalizer(ref, rec.camera, cfg.localizer), table, gaze)
+    wanted = set(args.frames)
+    if args.time_s is not None:
+        t = rec.frame_timestamps_ns[0] + int(args.time_s * 1e9)
+        wanted.add(int(np.argmin(np.abs(rec.frame_timestamps_ns - t))))
+    if not wanted:
+        print("give --frames and/or --time-s", file=sys.stderr)
+        return 2
+    out = Path(args.output or run_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for i, frame in rec.frames(min(wanted), max(wanted) + 1):
+        if i in wanted:
+            p = out / f"validation_frame_{i:06d}.png"
+            cv2.imwrite(str(p), renderer.render(i, frame))
+            print(p)
+    return 0
+
+
+def cmd_screen(args) -> int:
+    from .batch import screen  # noqa: PLC0415
+
+    window = None
+    if args.start_ns is not None or args.end_ns is not None:
+        window = (args.start_ns if args.start_ns is not None else -(2**62), args.end_ns if args.end_ns is not None else 2**62)
+    meta = screen(args.recording, args.references, args.output, step=args.step, scene_scale=args.scene_scale,
+                  window=window, start_event=args.start_event, end_event=args.end_event, workers=args.workers,
+                  full_min_frames=args.full, missing_calibration=args.missing_calibration,
+                  progress=None if args.quiet else _progress_printer())
+    print(f"analysed {meta['frames_analysed']:,} frames for {meta['n_references']} reference images in "
+          f"{meta['total_seconds'] / 60:.1f} min")
+    print(f"report: {Path(args.output) / 'report.html'}")
+    return 0
+
+
+def cmd_config(args) -> int:
+    print(json.dumps(MapperConfig().to_dict(), indent=1))
+    return 0
+
+
+def cmd_synth(args) -> int:
+    from .synthetic import Scenario, generate_recording  # noqa: PLC0415
+
+    sc = Scenario(name="cli", seed=args.seed, duration_s=args.duration,
+                  occluder=[(args.duration * 0.6, args.duration * 0.75)] if args.occluder else [],
+                  look_away=[(args.duration * 0.3, args.duration * 0.45)] if args.look_away else [])
+    rec = generate_recording(args.output, sc, formats=tuple(args.formats))
+    print(f"written: {args.output} (reference.png, ground_truth_*.csv, {', '.join(args.formats)})")
+    return 0 if rec else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="neon-rim", description="Offline reference image mapper for Pupil Labs Neon recordings")
+    ap.add_argument("--version", action="version", version=f"neon-rim {__version__}")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    m = sub.add_parser("map", help="map gaze and fixations of a recording onto a reference image")
+    m.add_argument("recording", help="Pupil Cloud 'Timeseries Data + Scene Video' folder or native Neon recording folder")
+    m.add_argument("reference", help="reference image (PNG/JPEG)")
+    m.add_argument("-o", "--output", required=True, help="output folder (must not be inside the recording folder)")
+    m.add_argument("--start-event", help="start of the analysis window: name of an event")
+    m.add_argument("--end-event", help="end of the analysis window: name of an event")
+    m.add_argument("--start-ns", type=int, help="start of the analysis window [ns, UTC]")
+    m.add_argument("--end-ns", type=int, help="end of the analysis window [ns, UTC]")
+    m.add_argument("--sync", choices=["interpolate", "nearest", "backward"], help="gaze-to-frame synchronisation (default interpolate)")
+    m.add_argument("--scene-scale", type=float, help="analyse scene frames at this scale (e.g. 0.5: ~2.5x faster, less accurate)")
+    m.add_argument("--frame-step", type=int, default=1, help="analyse every n-th scene frame (default 1 = all; faster, less coverage/precision)")
+    m.add_argument("--heatmap-sigma-px", type=float, help="heatmap Gaussian sigma in reference px")
+    m.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
+    m.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error",
+                   help="behaviour when the recording has no scene-camera calibration (default: error)")
+    m.add_argument("--allow-frame-count-mismatch", action="store_true",
+                   help="Cloud format: pair frames with timestamps in order even if their numbers differ")
+    m.add_argument("--no-video", action="store_true", help="skip validation.mp4 (contact sheet is still written)")
+    m.add_argument("--no-cache", action="store_true", help="do not cache/reuse localization results")
+    m.add_argument("--workers", type=int, help="parallel worker threads (default: CPU count, max 8)")
+    m.add_argument("-q", "--quiet", action="store_true")
+    m.set_defaults(func=cmd_map)
+
+    f = sub.add_parser("frame", help="render side-by-side validation images for frames of a finished run")
+    f.add_argument("run", help="output folder of 'neon-rim map'")
+    f.add_argument("--frames", type=int, nargs="*", default=[], help="scene frame indices")
+    f.add_argument("--time-s", type=float, help="time in seconds after the first scene frame")
+    f.add_argument("-o", "--output", help="folder for the PNGs (default: the run folder)")
+    f.set_defaults(func=cmd_frame)
+
+    sc = sub.add_parser("screen", help="search a recording for many reference images at once; HTML report")
+    sc.add_argument("recording", help="recording folder (native or Pupil Cloud 'Timeseries Data + Scene Video')")
+    sc.add_argument("references", help="folder with reference images (jpg/png/webp/...)")
+    sc.add_argument("-o", "--output", required=True, help="output folder (report.html + CSVs)")
+    sc.add_argument("--step", type=int, default=3, help="analyse every n-th scene frame (default 3)")
+    sc.add_argument("--scene-scale", type=float, default=0.5, help="analysis resolution of scene frames (default 0.5)")
+    sc.add_argument("--start-event"); sc.add_argument("--end-event")
+    sc.add_argument("--start-ns", type=int); sc.add_argument("--end-ns", type=int)
+    sc.add_argument("--full", type=int, metavar="N", help="also run the full mapping for images found in >= N analysed frames")
+    sc.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error")
+    sc.add_argument("--workers", type=int)
+    sc.add_argument("-q", "--quiet", action="store_true")
+    sc.set_defaults(func=cmd_screen)
+
+    c = sub.add_parser("config", help="print the default settings as JSON")
+    c.set_defaults(func=cmd_config)
+
+    s = sub.add_parser("synth", help="generate a synthetic test recording with ground truth")
+    s.add_argument("output")
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--duration", type=float, default=6.0)
+    s.add_argument("--occluder", action="store_true")
+    s.add_argument("--look-away", action="store_true")
+    s.add_argument("--formats", nargs="+", default=["cloud"], choices=["cloud", "native"])
+    s.set_defaults(func=cmd_synth)
+
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    if args.cmd in ("map", "screen"):
+        from .recording import RecordingError  # noqa: PLC0415
+
+        try:
+            return args.func(args)
+        except (RecordingError, ValueError, FileNotFoundError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

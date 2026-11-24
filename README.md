@@ -1,0 +1,146 @@
+# neon-rim - offline reference image mapper for Pupil Labs Neon
+
+Maps gaze and fixations from Neon's scene video onto a **planar reference image** (poster,
+advertisement, flat package face, shelf label) - locally, offline, with an explicit status
+for every gaze sample. Usable as a command-line tool / Python library and as a
+**Neon Player plugin**.
+
+> **Status (v0.4.0, MVP).** Tested on synthetic Neon-like recordings with exact ground truth,
+> on one public Neon recording (negative control) and inside Neon Player 6.1.1 run from source
+> in headless/offscreen mode. **Not yet validated on real recordings with a reference target,
+> on a physical Neon device.** First real-data use (a 3D retail display, see `docs/testing.md`)
+> confirmed that 3D displays are outside its scope. Follow
+> [`docs/validation_guide.md`](docs/validation_guide.md) before using it for a study.
+
+## What it does - and what it does not
+
+* Finds the reference image in every scene frame (SIFT features, MAGSAC++ homography on
+  lens-undistorted coordinates) and **rejects** frames that fail any of seven quality criteria.
+  No position is ever interpolated across, carried over from, or guessed for a rejected frame.
+* Synchronises 200 Hz gaze with 30 Hz video by interpolating between the two bracketing frames.
+* Maps fixations through their own gaze samples, not through a single frame.
+* Flags gaze that probably lies on something covering the reference (`possibly occluded`).
+* Exports R-ready CSVs (all rows, status codes, original timestamps and ids), heatmaps
+  (fixation duration / count / gaze dwell), fixation and scanpath plots, side-by-side
+  validation images/video and a provenance summary.
+
+It is **not** equivalent to Pupil Cloud's Reference Image Mapper, which reconstructs the scene in
+3D from a scanning recording: 3D shelves, rooms and curved objects are out of scope for this
+version. See [`docs/feasibility.md`](docs/feasibility.md) for the comparison and
+[`docs/method.md`](docs/method.md) for the method and limitations.
+
+## Examples (synthetic test recording)
+
+Validation view - scene frame with the projected reference outline and gaze (left), reference
+image with the mapped gaze (right); frames with a hand in front of the poster are flagged:
+
+![validation views](docs/images/example_validation_frames.png)
+
+| fixation-duration heatmap | scanpath |
+|---|---|
+| ![heatmap](docs/images/example_heatmap_fixation_duration.png) | ![scanpath](docs/images/example_scanpath.png) |
+
+Inside Neon Player 6.1.1 (rendered offscreen): outline overlay on the scene video together
+with Neon Player's own gaze and fixation layers, and the timeline row "Reference image localized":
+
+![Neon Player overlay](docs/images/neon_player_overlay.png)
+![Neon Player window](docs/images/neon_player_window.png)
+
+## Installation
+
+Python 3.10-3.13.
+
+```bash
+git clone <this repository> neon-rim && cd neon-rim
+python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[opencv,native,video]"
+```
+
+Extras: `opencv` (OpenCV headless, required unless OpenCV is already installed), `native`
+(reading native Neon recordings via `pupil-labs-neon-recording`), `video` (H.264 validation
+video via PyAV), `test`. After installation no network access is needed.
+
+### Neon Player plugin
+
+```bash
+python tools/install_plugin.py            # -> ~/Pupil Labs/Neon Player/plugins/reference_image_mapper
+```
+
+Restart Neon Player, enable **Reference Image Mapper (planar)** under *Plugins*, choose the
+reference image and what to **Analyse** (`ExportWindow` = between the trim marks of the timeline,
+`BetweenEvents` = from the first *start event* to the next *end event*, or `WholeRecording`),
+set **Speed vs accuracy** (5 = every frame at full resolution ... 1 = every 6th frame at half
+resolution, ~14x faster, screening only; measured trade-offs in `docs/method.md` 3b) and **Cpu cores**,
+press **Locate reference image**, then **Export** (or *Export all*). Progress is shown at the
+bottom of the scene video; **Stop** ends a running job (results are saved every 20 s and the next
+run continues from there); a message reports the result or the error when the job ends. The
+plugin needs no additional packages (it uses NumPy, pandas and OpenCV shipped with Neon Player).
+
+## Usage
+
+```bash
+# Pupil Cloud "Timeseries Data + Scene Video" folder, or a native recording folder
+neon-rim map path/to/recording reference.png -o results/P01
+
+# restrict to the stimulus period marked by events
+neon-rim map path/to/recording reference.png -o results/P01 --start-event stim.on --end-event stim.off
+
+# search one recording for MANY reference images at once -> results/screening/report.html
+# (every 3rd frame at half resolution; approximate, for finding where images appear)
+neon-rim screen path/to/recording "path/to/reference image folder" -o results/screening
+
+# re-render validation views for chosen frames of a finished run
+neon-rim frame results/P01 --frames 120 450 --time-s 12.5
+
+neon-rim config > settings.json      # all thresholds; edit and pass with --config settings.json
+neon-rim synth demo --occluder --look-away --formats cloud native   # synthetic test recording
+```
+
+Python:
+
+```python
+from neon_rim.pipeline import run
+res = run("path/to/recording", "reference.png", "results/P01")
+res.gaze.head(); res.summary["gaze"]["mapping_coverage"]
+```
+
+Inputs: a recording folder in either format - Cloud download (`gaze.csv`,
+`world_timestamps.csv`, `scene_camera.json`, scene `*.mp4`, optional `fixations.csv`,
+`events.csv`) or native (as copied from the Companion device / opened by Neon Player) - and
+a PNG/JPEG reference image. Outputs: [`docs/output_format.md`](docs/output_format.md).
+
+## Documentation
+
+| document | content |
+|---|---|
+| [`docs/feasibility.md`](docs/feasibility.md) | sources inspected, approaches compared, selected architecture, MVP vs. Pupil Cloud |
+| [`docs/method.md`](docs/method.md) | processing steps, quality criteria, synchronisation, status codes, heatmaps, limitations |
+| [`docs/output_format.md`](docs/output_format.md) | every output file and column, R import |
+| [`docs/testing.md`](docs/testing.md) | automated tests, benchmark results, what is and is not verified |
+| [`docs/validation_guide.md`](docs/validation_guide.md) | step-by-step validation with your own Neon recordings and Neon Player |
+| [`docs/roadmap.md`](docs/roadmap.md) | prioritised development plan |
+
+## Repository layout
+
+```
+src/neon_rim/           processing engine (camera, localization, mapping, recording I/O, viz, pipeline, CLI)
+neon_player_plugin/     Neon Player plugin (thin adapter)
+tools/install_plugin.py installs the plugin with a copy of the engine
+tests/                  pytest suite (synthetic data generated on the fly)
+benchmarks/             accuracy/robustness benchmark over synthetic scenarios
+```
+
+## Running the tests
+
+```bash
+pip install -e ".[opencv,native,video,test]"
+pytest -m "not slow"          # ~5 min on 4 cores; `pytest` runs everything incl. Neon Player jobs
+python benchmarks/run_benchmarks.py --out bench    # ~30 min
+```
+
+Plugin tests require `pupil-labs-neon-player` (Neon Player from source) and are skipped otherwise.
+
+## Licence
+
+MIT. Neon, Neon Player and Pupil Cloud are products of Pupil Labs GmbH; this project is
+independent and not affiliated with or endorsed by Pupil Labs.
