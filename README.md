@@ -45,6 +45,7 @@ with Neon Player's own gaze and fixation layers, and the timeline row "Reference
 
 ![Neon Player overlay](docs/images/neon_player_overlay.png)
 ![Neon Player window](docs/images/neon_player_window.png)
+![Plugin settings](docs/images/neon_player_settings_1x.png)
 
 ## Installation
 
@@ -67,13 +68,16 @@ python tools/install_plugin.py            # -> ~/Pupil Labs/Neon Player/plugins/
 ```
 
 Restart Neon Player, enable **Reference Image Mapper (planar)** under *Plugins*, choose the
-reference image and what to **Analyse** (`ExportWindow` = between the trim marks of the timeline,
-`BetweenEvents` = from the first *start event* to the next *end event*, or `WholeRecording`),
+reference image (the file dialog shows image files only) and what to **Analyse** (*Export window* =
+between the trim marks of the timeline, *Between two events* = from the first *start event* to the
+next *end event* - the two event fields appear only for this choice - or *Whole recording*),
 set **Speed vs accuracy** (5 = every frame at full resolution ... 1 = every 6th frame at half
-resolution, ~14x faster, screening only; measured trade-offs in `docs/method.md` 3b) and **Cpu cores**,
-press **Locate reference image**, then **Export** (or *Export all*). Progress is shown at the
-bottom of the scene video; **Stop** ends a running job (results are saved every 20 s and the next
-run continues from there); a message reports the result or the error when the job ends. The
+resolution, ~14x faster, screening only; measured trade-offs in `docs/method.md` 3b) and **CPU cores**.
+The buttons sit in one row: **Locate** | **Stop** | **Reference view** | **Export** (or *Export all*),
+with a one-line status under them. Press **Locate**, then **Export**. Progress is shown at the
+bottom of the scene video (the box hides ~15 s after a job ends; switch it off with *Status on
+video*); **Stop** ends a running job (results are saved every 20 s and the next run continues from
+there); a message reports the result or the error when the job ends. The
 plugin needs no additional packages (it uses NumPy, pandas and OpenCV shipped with Neon Player).
 
 ## Usage

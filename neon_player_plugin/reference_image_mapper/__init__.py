@@ -6,17 +6,19 @@ Thin adapter around the ``neon_rim`` processing engine (vendored next to this fi
 * settings: reference image, which part of the recording to analyse (export window /
   between two events / whole recording), gaze/frame synchronisation, analysis
   resolution, validation video;
-* "Locate reference image": localizes the reference image in the selected part of the
-  recording as a background job; progress is shown on the scene video, the result (or
-  the error) in a message when the job ends; partial results are kept;
-* "Stop": stops the running job (work done so far is kept and reused);
+* one compact row of buttons with a one-line status under it:
+  - "Locate": localizes the reference image in the selected part of the recording as a
+    background job; progress is shown on the scene video (box hides ~15 s after the job
+    ends; setting "Status on video"), the result (or the error) in a message when the
+    job ends; partial results are kept;
+  - "Stop": stops the running job (work done so far is kept and reused);
+  - "Reference view": the reference image with the mapped gaze of the current frame;
+  - "Export" (or Neon Player's "Export all"): mapped gaze/fixation CSVs, heatmaps, scanpath
+    and validation images for the export window (frames not yet localized are localized
+    first), honouring the gaze offset of the Gaze Data plugin;
 * scene overlay: projected outline of the reference image on localized frames, or the
   rejection reason;
-* timeline row "Reference image localized";
-* "Show reference view": the reference image with the mapped gaze of the current frame;
-* "Export" / "Export all": mapped gaze/fixation CSVs, heatmaps, scanpath and validation
-  images for the export window (frames not yet localized are localized first), honouring
-  the gaze offset of the Gaze Data plugin.
+* timeline row "Reference image localized".
 
 No extra Python packages are required: numpy, pandas and OpenCV are part of Neon Player.
 """
@@ -34,12 +36,13 @@ from enum import Enum
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QLabel, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 from qt_property_widgets.utilities import FilePath, property_params
+from qt_property_widgets.widgets import DynamicComboWidget, PropertyWidget
 
-from pupil_labs.neon_player import Plugin, ProgressUpdate, action
+from pupil_labs.neon_player import Plugin, ProgressUpdate
 
 try:  # vendored copy (installed plugin)
     from .neon_rim import pipeline as rim_pipeline
@@ -57,6 +60,8 @@ except ImportError:  # development: neon_rim installed as a package
 logger = logging.getLogger(__name__)
 TIMELINE_ROW = "Reference image localized"
 STATUS_FILE = "job_status.json"
+STATUS_SECONDS = 15  # the status box on the video hides this long after the last message (no job running)
+IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp)"
 
 
 # Speed/accuracy levels: (analyse every n-th frame, analysis resolution, description).
@@ -219,9 +224,72 @@ class ReferenceView(QWidget):
         self._status.setText(status_text)
 
 
+class JobControls(PropertyWidget):
+    """One compact row of buttons (Locate | Stop | Reference view | Export) and a one-line status."""
+
+    BUTTONS = (("Locate", "locate_reference_image"), ("Stop", "stop"),
+               ("Reference view", "show_reference_view"), ("Export", "export"))
+
+    @staticmethod
+    def from_property_impl(prop: property) -> "JobControls":  # noqa: ARG004
+        return JobControls()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._plugin = None
+        self.buttons: dict[str, QToolButton] = {}
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        for text, name in self.BUTTONS:
+            b = QToolButton()  # Neon Player's own (compact) action button
+            b.setText(text)
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            b.setToolTip((getattr(ReferenceImageMapperPlugin, name).__doc__ or "").strip())
+            b.clicked.connect(lambda _=False, n=name: self._clicked(n))
+            row.addWidget(b)
+            self.buttons[name] = b
+        self.status = QLabel()
+        self.status.setWordWrap(True)  # long messages wrap instead of being cut off
+        self.grid_layout.addLayout(row, 0, 0)
+        self.grid_layout.addWidget(self.status, 1, 0)
+
+    def _clicked(self, name: str) -> None:
+        if self._plugin is None:
+            return
+        if name == "export":
+            folder = QFileDialog.getExistingDirectory(self, "Export to folder (results go to <folder>/reference_image_mapper)")
+            if folder:
+                self._plugin.export(Path(folder))
+            return
+        getattr(self._plugin, name)()
+
+    def on_bind(self, instance: T.Any) -> None:
+        super().on_bind(instance)
+        self._plugin = instance
+        instance.status_changed.connect(self._set_text)
+
+    def _set_text(self, text: str) -> None:
+        line = text.split("\n", 1)[0]
+        self.status.setText(line)
+        self.status.setToolTip(text if text != line else "")
+        self.status.setVisible(bool(line))
+
+    def setReadOnly(self, read_only: bool) -> None:  # noqa: ARG002 - display-only property, buttons stay usable
+        pass
+
+    @property
+    def value(self):  # noqa: ANN201 - no return type, so this never becomes the default widget for str
+        return self.status.text()
+
+    @value.setter
+    def value(self, value) -> None:  # noqa: ANN001
+        self._set_text(str(value or ""))
+
+
 # ---------------------------------------------------------------------- plugin
 class ReferenceImageMapperPlugin(Plugin):
     label = "Reference Image Mapper (planar)"
+    status_changed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -242,12 +310,14 @@ class ReferenceImageMapperPlugin(Plugin):
         self._job = None
         self._job_kind = ""
         self._status_text = ""
+        self._status_time = 0.0
+        self._show_status = True
         self._timer: QTimer | None = None
         self._view: ReferenceView | None = None
 
     # ----------------------------------------------------------------- settings
     @property
-    @property_params(dialog_title="Select the reference image (PNG or JPEG)")
+    @property_params(dialog_title="Select the reference image", file_filter=IMAGE_FILTER)
     def reference_image(self) -> FilePath:
         return self._reference_image
 
@@ -260,8 +330,13 @@ class ReferenceImageMapperPlugin(Plugin):
         self.changed.emit()
 
     @property
+    # short option texts: longer ones (e.g. "Export window (trim marks)") make the settings panel scroll sideways
+    @property_params(widget=DynamicComboWidget, options_source=[
+        ("Export window", AnalysisRange.ExportWindow),
+        ("Between two events", AnalysisRange.BetweenEvents),
+        ("Whole recording", AnalysisRange.WholeRecording)])
     def analyse(self) -> AnalysisRange:
-        """Part of the recording to localize: ExportWindow = between Neon Player's trim marks."""
+        """Part of the recording to localize: Export window = between Neon Player's trim marks."""
         return self._range
 
     @analyse.setter
@@ -269,6 +344,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._range = value
 
     @property
+    @property_params(visibility_source=lambda self: self._range == AnalysisRange.BetweenEvents, visibility_changed_signal="changed")
     def start_event(self) -> str:
         return self._start_event
 
@@ -277,6 +353,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._start_event = str(value).strip()
 
     @property
+    @property_params(visibility_source=lambda self: self._range == AnalysisRange.BetweenEvents, visibility_changed_signal="changed")
     def end_event(self) -> str:
         return self._end_event
 
@@ -285,6 +362,10 @@ class ReferenceImageMapperPlugin(Plugin):
         self._end_event = str(value).strip()
 
     @property
+    @property_params(widget=DynamicComboWidget, options_source=[
+        ("Interpolate", SyncMethod.Interpolate),
+        ("Nearest frame", SyncMethod.Nearest),
+        ("Previous frame", SyncMethod.Backward)])
     def sync(self) -> SyncMethod:
         return self._sync
 
@@ -307,11 +388,10 @@ class ReferenceImageMapperPlugin(Plugin):
             self._ref = None
             self._table = None
             self._load_cached()
-        self._status_text = f"speed/accuracy {value} = {QUALITY_LEVELS[value][2]}"
-        self._safe_scene_update()
+        self._set_status(f"speed/accuracy {value} = {QUALITY_LEVELS[value][2]}")
 
     @property
-    @property_params(min=1, max=MAX_CORES)
+    @property_params(min=1, max=MAX_CORES, label="CPU cores")
     def cpu_cores(self) -> int:
         """CPU cores used by jobs (fewer = slower, but the computer stays responsive)."""
         return self._cores
@@ -319,8 +399,19 @@ class ReferenceImageMapperPlugin(Plugin):
     @cpu_cores.setter
     def cpu_cores(self, value: int) -> None:
         self._cores = int(min(MAX_CORES, max(1, round(value))))
-        self._status_text = f"jobs use {self._cores} of {MAX_CORES} CPU cores"
+        self._set_status(f"jobs use {self._cores} of {MAX_CORES} CPU cores")
+
+    @property
+    @property_params(widget=JobControls, primary=True, dont_encode=True)
+    def job_controls(self) -> str:  # display only: the button row and its status line
+        return self._status_text
+
+    def _set_status(self, text: str) -> None:
+        self._status_text = text
+        self._status_time = time.monotonic()
+        self.status_changed.emit(text)
         self._safe_scene_update()
+        QTimer.singleShot(int(STATUS_SECONDS * 1000) + 100, self._safe_scene_update)  # hide the video box
 
     def _safe_scene_update(self) -> None:
         try:
@@ -344,6 +435,18 @@ class ReferenceImageMapperPlugin(Plugin):
         self.changed.emit()
 
     @property
+    @property_params(label="Status on video")
+    def show_status_on_video(self) -> bool:
+        """Show job progress and results in a box on the scene video (hides ~15 s after a job ends)."""
+        return self._show_status
+
+    @show_status_on_video.setter
+    def show_status_on_video(self, value: bool) -> None:
+        self._show_status = bool(value)
+        self._safe_scene_update()
+
+    @property
+    @property_params(label="Validation video")
     def export_validation_video(self) -> bool:
         return self._validation_video
 
@@ -497,7 +600,7 @@ class ReferenceImageMapperPlugin(Plugin):
             or meta.get("localizer_config_hash") != config_hash(self._config().localizer)
             or len(table) != len(self.recording.scene)
         ):
-            logger.info("Cached localization belongs to another reference image or settings; run 'Locate reference image'")
+            logger.info("Cached localization belongs to another reference image or settings; run 'Locate'")
             return
         self._table = table
         self._add_timeline()
@@ -511,7 +614,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._load_cached()
         last = self._read_status() if self.recording is not None else {}
         if last.get("state") in ("done", "failed", "stopped"):
-            self._status_text = last.get("message", "")
+            self._set_status(last.get("message", ""))
 
     def on_disabled(self) -> None:
         if self._timer is not None:
@@ -548,7 +651,7 @@ class ReferenceImageMapperPlugin(Plugin):
             return
         self._write_status(state="starting", message=f"{title}: starting ...")
         self._job_kind = kind
-        self._status_text = f"{title}: starting ..."
+        self._set_status(f"{title}: starting ...")
         self._job = self.job_manager.run_background_action(title, action_name, *args)
         self._job.finished.connect(self._on_job_finished)
         self._job.canceled.connect(self._on_job_canceled)
@@ -562,8 +665,7 @@ class ReferenceImageMapperPlugin(Plugin):
     def _poll_status(self) -> None:
         st = self._read_status()
         if st.get("message"):
-            self._status_text = st["message"]
-            self.trigger_scene_update()
+            self._set_status(st["message"])
 
     def _finish_job(self) -> dict:
         if self._timer is not None:
@@ -572,8 +674,7 @@ class ReferenceImageMapperPlugin(Plugin):
         st = self._read_status()
         self._table = None
         self._load_cached()
-        self._status_text = st.get("message", "")
-        self.trigger_scene_update()
+        self._set_status(st.get("message", ""))
         return st
 
     def _on_job_finished(self) -> None:
@@ -589,17 +690,17 @@ class ReferenceImageMapperPlugin(Plugin):
             msg = ("The background job ended without reporting a result. It probably could not start or "
                    "crashed. Details are in ~/Pupil Labs/Neon Player/logs/neon_player.log.")
             self._write_status(state="failed", message=msg)
-            self._status_text = msg
+            self._set_status(msg)
             QMessageBox.warning(None, "Reference Image Mapper - error", msg)
 
     def _on_job_canceled(self) -> None:
         st = self._read_status()
         done = st.get("done", 0)
         msg = (f"Stopped by user after {done:,} frames. Results are saved every 20 s and kept; "
-               "'Locate reference image' continues from there.")
+               "'Locate' continues from there.")
         self._write_status(state="stopped", message=msg)
         self._finish_job()
-        self._status_text = msg
+        self._set_status(msg)
 
     def _run_with_status(self, title: str, work: T.Callable[[T.Callable[[dict], None]], dict]) -> T.Generator[ProgressUpdate, None, None]:
         """Run ``work`` in a thread, report its progress to Neon Player and to the status file."""
@@ -637,7 +738,6 @@ class ReferenceImageMapperPlugin(Plugin):
         yield ProgressUpdate(1.0)
 
     # ------------------------------------------------------------------ actions
-    @action
     def locate_reference_image(self) -> None:
         """Localize the reference image in the selected part of the recording (background job)."""
         if not self._reference_ok():
@@ -660,12 +760,10 @@ class ReferenceImageMapperPlugin(Plugin):
         self._start_job("localize", f"Locate reference image ({self._rel(a)}-{self._rel(b)})",
                         "ReferenceImageMapperPlugin.bg_localize")
 
-    @action
     def stop(self) -> None:
         """Stop the running localization or export job (results so far are kept)."""
         if self._job is None:
-            self._status_text = "No job is running."
-            self.trigger_scene_update()
+            self._set_status("No job is running.")
             return
         self._job.cancel()
 
@@ -700,7 +798,6 @@ class ReferenceImageMapperPlugin(Plugin):
 
         yield from self._run_with_status(title, work)
 
-    @action
     def show_reference_view(self) -> None:
         """Open a window with the reference image and the mapped gaze of the current frame."""
         if not self._prepare():
@@ -710,7 +807,6 @@ class ReferenceImageMapperPlugin(Plugin):
         self._view.show()
         self.trigger_scene_update()
 
-    @action
     def export(self, destination: Path = Path()) -> None:
         """Write mapped data and figures for the export window to ``destination/reference_image_mapper``."""
         if not self._reference_ok():
@@ -765,12 +861,17 @@ class ReferenceImageMapperPlugin(Plugin):
             return status, None
         return status, self._localizer.project_outline(self._table.H[scene_idx])
 
+    def status_on_video(self) -> str:
+        """Text of the status box on the scene video ('' = hidden): while a job runs, then ~15 s."""
+        recent = self._job is not None or time.monotonic() - self._status_time < STATUS_SECONDS
+        return self._status_text if self._show_status and recent else ""
+
     def render(self, painter: QPainter, time_in_recording: int) -> None:
         rec = self.recording
         if rec is None:
             return
-        if self._status_text and (self._job is not None or self._show_outline):
-            draw_status(painter, "Reference Image Mapper: " + self._status_text, int(rec.scene.width), int(rec.scene.height))
+        if text := self.status_on_video():
+            draw_status(painter, "Reference Image Mapper: " + text, int(rec.scene.width), int(rec.scene.height))
         if self._table is None:
             return
         idx = self.get_scene_idx_for_time(time_in_recording)

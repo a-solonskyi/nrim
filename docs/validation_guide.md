@@ -55,10 +55,10 @@ neon-rim map "/path/to/R3" reference.png -o results/R3 --no-video
 ```
 
 In Neon Player: select the reference image in the plugin settings, choose **Analyse**
-(`ExportWindow` = between the timeline's trim marks; `BetweenEvents` with a start and end event
-name; or `WholeRecording`), press **Locate reference image** (progress appears at the bottom of
+(*Export window* = between the timeline's trim marks; *Between two events* with a start and end event
+name; or *Whole recording*), press **Locate** (progress appears at the bottom of
 the scene video; **Stop** ends it, partial results are kept), then **Export** (or *Export all*). Results
-are in `<export folder>/reference_image_mapper/`. Use **Show reference view** while playing
+are in `<export folder>/reference_image_mapper/`. Use **Reference view** while playing
 back to see the mapped gaze next to the scene.
 
 ## 3. Checks and acceptance criteria

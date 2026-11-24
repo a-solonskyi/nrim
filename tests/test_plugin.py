@@ -38,10 +38,12 @@ def test_plugin_class_is_registered(plugin_module):
 
     cls = plugin_module.ReferenceImageMapperPlugin
     assert issubclass(cls, Plugin) and cls in Plugin.known_classes
-    for prop in ("reference_image", "analyse", "start_event", "end_event", "speed_vs_accuracy", "cpu_cores", "sync", "show_outline", "export_validation_video"):
+    for prop in ("reference_image", "analyse", "start_event", "end_event", "speed_vs_accuracy", "cpu_cores", "sync",
+                 "show_outline", "show_status_on_video", "export_validation_video", "job_controls"):
         assert isinstance(getattr(cls, prop), property)
-    for act in ("locate_reference_image", "stop", "show_reference_view", "export"):
-        assert act in cls._actions
+    for act in ("locate_reference_image", "stop", "show_reference_view", "export"):  # buttons in JobControls
+        assert callable(getattr(cls, act))
+    assert not getattr(cls, "_actions", {})  # no large "title + button" action blocks
     assert callable(cls.bg_localize) and callable(cls.bg_export)
 
 
@@ -62,6 +64,64 @@ def test_speed_accuracy_levels(plugin_module):
     assert p.frame_step == 3
     state = p.to_dict(recursive=True)
     assert "frame_step" not in state and state["speed_vs_accuracy"] == 2 and "cpu_cores" in state
+
+
+def test_settings_panel_layout(plugin_module):
+    """Development plan 4d: compact button row, readable labels, event fields only for 'between events'."""
+    import time
+
+    from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QToolButton
+    from qt_property_widgets.widgets import PropertyForm
+
+    mod = plugin_module
+    p = mod.ReferenceImageMapperPlugin()
+    form = PropertyForm(p)
+    form.resize(form.sizeHint())
+    form.show()
+    QApplication.processEvents()
+    w, labels = form.property_widgets, {name: form._widget_labels[wd].text() for name, wd in form.property_widgets.items() if wd in form._widget_labels}
+
+    ctl = w["job_controls"]
+    assert [b.text() for b in ctl.buttons.values()] == ["Locate", "Stop", "Reference view", "Export"]
+    assert all(b.toolTip() for b in ctl.buttons.values())
+    assert labels["cpu_cores"] == "CPU cores" and labels["export_validation_video"] == "Validation video" and "job_controls" not in labels and "frame_step" not in w
+    items = lambda name: [w[name].widget.itemText(i) for i in range(w[name].widget.count())]  # noqa: E731
+    assert items("analyse") == ["Export window", "Between two events", "Whole recording"]
+    assert items("sync") == ["Interpolate", "Nearest frame", "Previous frame"]
+    assert w["reference_image"].filter == mod.IMAGE_FILTER and "*.png" in mod.IMAGE_FILTER
+
+    # start/end event only for 'Between two events' (changed through the drop-down, as a user would)
+    ev = [w["start_event"], w["end_event"], form._widget_labels[w["start_event"]]]
+    assert not any(x.isVisible() for x in ev)
+    w["analyse"].widget.setCurrentIndex(1)
+    QApplication.processEvents()
+    assert p.analyse == mod.AnalysisRange.BetweenEvents and all(x.isVisible() for x in ev)
+    w["analyse"].widget.setCurrentIndex(2)
+    assert p.analyse == mod.AnalysisRange.WholeRecording and not any(x.isVisible() for x in ev)
+    assert p.to_dict()["analyse"] == mod.AnalysisRange.WholeRecording and "job_controls" not in p.to_dict()
+
+    # nothing truncated at the panel's natural width
+    QApplication.processEvents()
+    for lbl in form.findChildren(QLabel):
+        if lbl.isVisible() and not lbl.wordWrap():
+            assert lbl.width() >= lbl.sizeHint().width(), lbl.text()
+    for x in form.findChildren(QToolButton) + form.findChildren(QComboBox):
+        if x.isVisible():
+            assert x.width() >= x.sizeHint().width(), x
+
+    # one-line status under the buttons; video box hides STATUS_SECONDS after the last message
+    p._set_status("Locate: 40 % (400 / 1,000 frames)\nsecond line")
+    assert ctl.status.text() == "Locate: 40 % (400 / 1,000 frames)" and "second line" in ctl.status.toolTip()
+    assert p.status_on_video().startswith("Locate: 40 %")
+    p._status_time = time.monotonic() - mod.STATUS_SECONDS - 1
+    assert p.status_on_video() == ""
+    p._job = object()  # a running job keeps it visible
+    assert p.status_on_video() != ""
+    p._job = None
+    p._set_status("done")
+    p.show_status_on_video = False
+    assert p.status_on_video() == "" and ctl.status.text() == "done"
+    form.close()
 
 
 def test_outline_segments_split_at_nan(plugin_module):

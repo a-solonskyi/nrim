@@ -81,6 +81,9 @@ measured; if an item goes badly at the recommended level, raise the effort one s
 * Status box on the video: auto-hide after ~15 s after a job ends (setting "Show status on video").
 * Reference image file dialog filtered to images (`file_filter`).
 * Acceptance: screenshot of the settings panel at 1x and Retina scaling; no truncated labels.
+* **Done 2026-11-24** (`docs/testing.md` 1c). Deviation: the drop-down says "Export window"
+  (not "Export window (trim marks)") because the longer text made the panel scroll sideways at
+  its default width; the trim marks go into the "?" text of 4a.
 
 Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet struggles).
 

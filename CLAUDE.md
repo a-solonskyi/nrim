@@ -13,3 +13,5 @@ Neon Player plugin in `neon_player_plugin/`).
 * The development plan is in `docs/development_plan.md`; work on one item per session and follow
   its acceptance criteria. Record verification results in `docs/testing.md`.
 * After finishing a plan item, remind the user to commit (git).
+* Real test recording on the user's Mac: `../reference studies/cat_study` with reference image
+  `../reference studies/cat.jpg` (in view at ~2:15 - 2:40); see `docs/testing.md` 1d.

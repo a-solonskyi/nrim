@@ -73,6 +73,47 @@ both .../av/.dylibs/libavdevice... and .../cv2/.dylibs/libavdevice...` at start-
 Neon Player's own locked dependencies (PyAV and opencv-python both bundle FFmpeg), not from
 neon-rim; it did not affect any test.
 
+## 1c. Plugin settings layout (development plan 4d, 2026-11-24)
+
+Changes: one compact row of buttons **Locate | Stop | Reference view | Export** (Neon Player's
+`QToolButton`s; tooltips from the method docstrings) with a one-line status under it, replacing
+the four "title + button" action blocks (`export()` stays a plain method, so *Export all* still
+calls it; the Export button asks for a folder). *Start event* / *End event* are shown only for
+*Analyse = Between two events* (`visibility_source`). Labels: "CPU cores", "Status on video",
+"Validation video"; drop-down texts "Export window / Between two events / Whole recording" and
+"Interpolate / Nearest frame / Previous frame". Saved settings are unchanged (enums are stored by
+value, property names unchanged). The status box on the video hides 15 s after the last
+message unless a job runs; new setting *Status on video*. Reference image dialog: images only
+(`*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp`). Everything used exists in qt-property-widgets
+0.10.0, the version locked by both Neon Player 6.1.0 and 6.1.1.
+
+| check | how | result |
+|---|---|---|
+| layout, labels, drop-down texts, file filter, event fields shown/hidden by the drop-down, nothing truncated, status line, 15-s auto-hide | `test_settings_panel_layout` (offscreen `PropertyForm`) | passed; removing `visibility_source` makes it fail (checked) |
+| no sideways scrolling | real Neon Player 6.1.1 window offscreen, default settings-panel width 380 px, at `QT_SCALE_FACTOR` 1 and 2 | plugin form min. width 336 px (old layout: 331 px); no horizontal scroll bar at 1x or 2x. A first version with longer texts ("Export window (trim marks)", "Export validation video") needed 401 px and scrolled sideways, so the texts were shortened |
+| screenshots | same run | `docs/images/neon_player_settings_1x.png`, `docs/images/neon_player_settings_2x_between_events.png` |
+| buttons drive the real jobs | offscreen Neon Player: click *Locate* on a 1-s synthetic recording | job started; status line followed progress; result "found in 30 of 30 analysed frames"; *Stop* without a job reports "No job is running." |
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **83 passed** (3 min 42 s) |
+| full suite, project `.venv` | `pytest` | 73 passed, 1 skipped (plugin tests: Neon Player not installed, expected) |
+
+Not checked: the real macOS display (Retina scaling was simulated with `QT_SCALE_FACTOR=2`
+under Qt's offscreen platform, Fusion-style widgets under Neon Player's stylesheet), the Export
+button's folder dialog (modal, not scripted), and the packaged Neon Player app.
+
+## 1d. Local real test data (user's Mac only, not in the repository)
+
+`../reference studies/` (next to the project folder,
+outside git):
+
+| item | what |
+|---|---|
+| `cat_study/` | native Neon recording (open it in Neon Player or pass it to `neon-rim map`) |
+| `cat.jpg` | reference image for this recording; the image is in view at about **2:15 - 2:40** of the video |
+
+Use it for manual and real-data checks of the plugin and the CLI (e.g. set the export window to
+2:15 - 2:40). Like every recording it is read-only input: write outputs elsewhere, never into
+`cat_study/` (Neon Player's own `.neon_player/` subfolder is the only exception, as for any recording).
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

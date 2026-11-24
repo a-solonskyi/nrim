@@ -75,7 +75,7 @@ effect have not been characterised here.
 Two settings trade accuracy for speed: analysing only every n-th scene frame (`--frame-step`;
 gaze is then interpolated between analysed frames, which are n frame intervals apart) and the
 analysis resolution (`--scene-scale`). The Neon Player plugin offers them as one slider
-(*Speed vs accuracy*) plus a *Cpu cores* slider (cores used by jobs; default: all but one).
+(*Speed vs accuracy*) plus a *CPU cores* slider (cores used by jobs; default: all but one).
 
 **[measured, synthetic]** Mean over three 8-s recordings (moderate head motion, fast head
 motion, distant target), 4 CPU cores; time = seconds per recording frame; error = gaze-mapping
