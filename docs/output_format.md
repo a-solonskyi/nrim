@@ -19,6 +19,28 @@ written to (the Neon Player plugin caches localizations in Neon Player's own
 | `fixations.png`, `scanpath.png` | fixations (area proportional to duration) with and without temporal connections |
 | `validation_frames.png` | 8 side-by-side validation views (scene frame with projected outline and gaze / reference image with mapped gaze) |
 | `validation.mp4` | the same view for every 2nd frame (optional; H.264 if PyAV is available) |
+| `report.html` | interactive report, one self-contained file that works offline (see below) |
+
+## `report.html`
+
+Opens in any current browser without network (reference image and data embedded; no external
+links). Heatmap layer (fixation duration / fixation count / gaze dwell; palette; opacity;
+background), scanpath with hover information per fixation (id, start, duration, mapped gaze
+samples, position), play-through of the fixations in time, a time-range filter (also from the
+timeline by dragging, or `report.html#range=2,10` in seconds) that applies to the image, the heatmap
+and the numbers, a coverage timeline, the numbers with their denominators, and links to the files.
+
+* Times: seconds from the first scene frame of the analysed window (the page embeds integer ms).
+* The numbers are computed by the page from the embedded rows of `gaze_mapped.csv` (samples with
+  status other than `outside_window`), `fixations_mapped.csv` (a fixation belongs to a time range by
+  its start) and `frame_localizations.csv` (frames of the analysed window); for the whole window they
+  equal `summary.json`. Dwell time = on-image samples x the median gaze sample interval (as the gaze
+  heatmap). Checked automatically against the CSV files (`tests/test_report.py`).
+* The heatmaps are recomputed in the page on a grid of at most 400 cells per side with the same
+  sigma; their colours are relative to the maximum of the selection. For analysis use the
+  `heatmap_*_density.npy` files.
+* Size: ~25 bytes per gaze sample plus the image (< 15 MB up to ~45 min of analysed window at
+  200 Hz; a warning is logged above 15 MB).
 
 ## Conventions
 
@@ -149,5 +171,6 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `localization` | frames in window, localized, coverage, status counts, median inliers / reprojection error / photometric score, cache use |
 | `gaze` | samples in window, status counts, mapped, coverage, inside counts, possibly occluded, frame-time offsets |
 | `fixations` | counts by status, mapped inside, total duration of mapped fixations inside the image |
+| `outputs.report` | `report.html`: file name and size in bytes |
 | `outputs.heatmaps` | per weighting: unit, sigma, palette (colours of the PNG only; the density files do not depend on it), number of points, total weight, density maximum |
 | `definitions` | the definitions of the coverage figures |

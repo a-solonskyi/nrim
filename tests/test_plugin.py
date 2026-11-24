@@ -231,6 +231,7 @@ def test_install_script_vendors_engine(tmp_path):
     d = tmp_path / "reference_image_mapper"
     assert (d / "__init__.py").exists() and (d / "neon_rim" / "pipeline.py").exists()
     assert (d / "docs" / "method.md").exists() and (d / "neon_rim" / "help_texts.py").exists()  # Help window links
+    assert (d / "neon_rim" / "report_template.html").exists()  # report.html of every export
     subprocess.run([sys.executable, str(ROOT / "tools" / "install_plugin.py"), "--zip", str(tmp_path / "p.zip")], check=True, capture_output=True)
     names = zipfile.ZipFile(tmp_path / "p.zip").namelist()
     assert "reference_image_mapper/__init__.py" in names and "reference_image_mapper/neon_rim/localization.py" in names
@@ -318,6 +319,7 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     out = dest / "reference_image_mapper"
     s = json.loads((out / "summary.json").read_text())
     assert s["localization"]["cache"]["used"] and s["localization"]["cache"]["frames_localized_now"] == 0
+    assert (out / "report.html").exists() and s["outputs"]["report"]["bytes"] > 0  # plan 4c: also from the plugin
     assert s["analysis_window_ns"] == settings["export_window"]
     g = pd.read_csv(out / "gaze_mapped.csv")
     gt = e2e_recording.ground_truth

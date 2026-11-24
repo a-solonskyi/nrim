@@ -20,6 +20,8 @@ for every gaze sample. Usable as a command-line tool / Python library and as a
 * Synchronises 200 Hz gaze with 30 Hz video by interpolating between the two bracketing frames.
 * Maps fixations through their own gaze samples, not through a single frame.
 * Flags gaze that probably lies on something covering the reference (`possibly occluded`).
+* Writes an interactive, offline `report.html` per export (heatmap and scanpath layers, time-range
+  filter, play-through, coverage timeline, numbers with denominators; [screenshot](docs/images/report_html.png)).
 * Exports R-ready CSVs (all rows, status codes, original timestamps and ids), heatmaps
   (fixation duration / count / gaze dwell), fixation and scanpath plots, side-by-side
   validation images/video and a provenance summary.

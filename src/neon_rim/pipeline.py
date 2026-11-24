@@ -41,6 +41,7 @@ from .mapping import (
 from .recording import TS, Recording, RecordingError, load_recording
 from .schema import data_dictionary
 from .validation import write_validation_outputs
+from .report import write_report
 from .viz import density_to_png16, make_heatmap, render_fixations
 
 log = logging.getLogger(__name__)
@@ -459,6 +460,8 @@ def run(
         "outputs": outputs,
         "timing_seconds": {"total": round(time.perf_counter() - t_start, 2), "outputs": round(time.perf_counter() - t_out, 2)},
     })
+    summary["outputs"]["report"] = write_report(out_dir, ref_model.image, gaze, fixations, table.to_frame(rec.recording_id),
+                                                frame_range, summary, cfg.heatmap)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
     rec.close()
     if progress:

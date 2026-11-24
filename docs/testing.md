@@ -158,6 +158,26 @@ Not checked: real recordings (only synthetic data); the plugin export with a non
 end-to-end inside Neon Player (the headless export job uses the default; the setting is passed
 through `MapperConfig.heatmap`, covered by `test_heatmap_settings`).
 
+## 1g. Interactive HTML report (development plan 4c, 2026-11-25)
+
+Changes: every export (`neon-rim map`, the plugin's *Export*) writes `report.html`
+(`src/neon_rim/report.py` + `report_template.html`; description in `docs/output_format.md`).
+
+| check | how | result |
+|---|---|---|
+| self-contained, offline | `test_report_is_self_contained`: no external `src`/`href`/`url()`/`@import`/`<link>`, image as data URI; the Chrome runs below use a proxy on a closed port, so any network request would fail | passed; 312 KB for the 4-s test recording |
+| numbers equal the CSVs | `test_report_numbers_equal_csv`: the real page in headless Google Chrome (`--dump-dom`); its 11 numbers and the status counts vs. pandas on `gaze_mapped.csv`, `fixations_mapped.csv`, `frame_localizations.csv`, for the whole window (also = `summary.json`) and for 1-3 s (`#range=1,3`) | equal. Mutation check: making the filter exclude the range end made both cases fail |
+| interaction | `test_report_interaction` (Qt WebEngine offscreen, Neon Player env): hover info, Play advances and builds the scanpath up, time range, palette and weighting switches | passed. Found and fixed: playback used `requestAnimationFrame`, which does not run in a hidden page; now a timer |
+| screenshot | `test_report_screenshot` (Chrome, 1400 x 1000): page renders with heatmap/scanpath colour in the image area | passed; `docs/images/report_html.png` |
+| no fixations | `test_report_without_fixations`: report with gaze only | renders; fixation numbers and layers omitted |
+| shipped | wheel contains `report_template.html` (checked with `pip wheel`); plugin installer test checks it; headless plugin export writes `report.html` | passed |
+| size | measured ~21-25 bytes per gaze sample + image | < 15 MB up to ~45 min of analysed window at 200 Hz; warning logged above |
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **94 passed** (3 min 44 s) |
+| full suite, project `.venv` | `pytest` | 81 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
+
+Not checked: Safari (not automated; please open one report in Safari), real recordings, very long
+windows (size estimated, not measured), the page on a phone-size screen.
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

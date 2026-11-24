@@ -80,6 +80,8 @@ measured; if an item goes badly at the recommended level, raise the effort one s
 * Pure HTML + inline JavaScript/SVG/canvas; data embedded as JSON; size target < 15 MB.
 * Acceptance: opens in Safari/Chrome on the Mac without network; numbers equal those in the CSVs
   (automated check); screenshot test of the page.
+* **Done 2026-11-25** (`docs/testing.md` 1g), AOI layer/table deferred to item 1 as planned.
+  Opening in Safari was not automated (Safari's remote automation is off); to be checked by the user.
 
 **4d. Layout fixes (from the 2026-11-24 screenshot)**
 * Buttons: replace the large "title + button" blocks with one compact row of buttons
