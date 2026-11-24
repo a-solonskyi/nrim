@@ -38,7 +38,7 @@ def test_plugin_class_is_registered(plugin_module):
 
     cls = plugin_module.ReferenceImageMapperPlugin
     assert issubclass(cls, Plugin) and cls in Plugin.known_classes
-    for prop in ("reference_image", "analyse", "start_event", "end_event", "speed_vs_accuracy", "cpu_cores", "sync",
+    for prop in ("reference_image", "reference_check", "analyse", "start_event", "end_event", "speed_vs_accuracy", "cpu_cores", "sync",
                  "show_outline", "show_status_on_video", "export_validation_video", "job_controls",
                  "heatmap_palette", "heatmap_smoothing", "heatmap_opacity", "heatmap_background"):
         assert isinstance(getattr(cls, prop), property)
@@ -133,11 +133,12 @@ def test_help_buttons_explain_every_control(plugin_module):
     mod = plugin_module
     p = mod.ReferenceImageMapperPlugin()
     p.analyse = mod.AnalysisRange.BetweenEvents  # show the event fields too
+    p._check_text = "RISKY: ..."  # and the reference-check warning
     form = PropertyForm(p)
     form.show()
     QApplication.processEvents()
     shown = {name for name, wd in form.property_widgets.items() if wd.isVisible()}
-    assert "start_event" in shown and len(shown) == 15
+    assert "start_event" in shown and "reference_check" in shown and len(shown) == 16
     keys = set()
     for name in shown:
         q = [b for b in form.property_widgets[name].findChildren(QToolButton) if b.text() == "?"]
@@ -155,6 +156,47 @@ def test_help_buttons_explain_every_control(plugin_module):
     assert mod.docs_dir() == ROOT / "docs"
     form.close()
     mod.HelpWindow.instance.close()
+
+
+def test_reference_check_warning(plugin_module, tmp_path):
+    """Development plan 7: selecting a weak image shows a warning with advice (and a "?") under the image."""
+    import cv2
+    from PySide6.QtWidgets import QApplication, QToolButton
+    from qt_property_widgets.widgets import PropertyForm
+
+    from neon_rim.checker import ReferenceCheck
+    from neon_rim.synthetic import make_reference_image
+
+    mod = plugin_module
+    p = mod.ReferenceImageMapperPlugin()
+    weak = tmp_path / "weak.png"
+    cv2.imwrite(str(weak), make_reference_image(0, style="low_texture"))
+    p.reference_image = str(weak)  # no Neon Player app: no background thread
+    form = PropertyForm(p)
+    form.show()
+    QApplication.processEvents()
+    w = form.property_widgets["reference_check"]
+    assert not w.isVisible() and w not in form._widget_labels  # full-width row above the buttons, no label
+    assert "reference_check" not in p.to_dict()
+
+    p._check_reference(str(weak))  # the worker function, run here synchronously: real check of the file
+    QApplication.processEvents()
+    assert w.isVisible() and w.text.text().startswith("Image check: UNLIKELY") and "Not found in the simulation" in w.text.text()
+    assert "Reference image check: UNLIKELY" in p.job_controls
+    assert [b.text() for b in w.findChildren(QToolButton)] == ["?"]
+    shown = w.text.text()
+    assert shown.count("\n- ") <= 2 and "hover for more advice" in shown and "Photograph the target frontally" in w.text.toolTip()
+    assert max(len(x) for x in shown.splitlines()) <= mod.WRAP_CHARS  # wrapped by characters: no sideways scrolling
+
+    good = ReferenceCheck("x", rating="good", min_size=0.05, max_angle=60)
+    p._on_reference_checked(("another_image.png", good))  # result for an image that is no longer selected
+    assert w.isVisible()
+    p._on_reference_checked((str(weak), good))
+    QApplication.processEvents()
+    assert not w.isVisible() and "GOOD" in p.job_controls
+    p.reference_image = ""  # selecting another image clears the old warning at once
+    assert p._check_text == ""
+    form.close()
 
 
 def test_heatmap_settings(plugin_module):

@@ -3,8 +3,10 @@
 Thin adapter around the ``neon_rim`` processing engine (vendored next to this file by
 ``tools/install_plugin.py``). What it adds to Neon Player:
 
-* settings: reference image, which part of the recording to analyse (export window /
-  between two events / whole recording), gaze/frame synchronisation, analysis
+* settings: reference image (checked in the background when selected: a warning with advice
+  appears above the buttons if the image is unlikely or risky to be found), which part of the
+  recording to analyse (export window / between two events / whole recording), gaze/frame
+  synchronisation, analysis
   resolution, validation video, heatmap palette / smoothing / opacity / background;
 * one compact row of buttons with a one-line status under it:
   - "Locate": localizes the reference image in the selected part of the recording as a
@@ -30,6 +32,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import textwrap
 import threading
 import time
 import traceback
@@ -50,6 +53,7 @@ from pupil_labs.neon_player import Plugin, ProgressUpdate
 try:  # vendored copy (installed plugin)
     from .neon_rim import pipeline as rim_pipeline
     from .neon_rim.camera import CameraModel
+    from .neon_rim.checker import GOOD, check_file
     from .neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
     from .neon_rim.config import HEATMAP_PALETTES
     from .neon_rim.help_texts import DOCS, HELP, help_markdown
@@ -58,6 +62,7 @@ try:  # vendored copy (installed plugin)
 except ImportError:  # development: neon_rim installed as a package
     from neon_rim import pipeline as rim_pipeline
     from neon_rim.camera import CameraModel
+    from neon_rim.checker import GOOD, check_file
     from neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
     from neon_rim.config import HEATMAP_PALETTES
     from neon_rim.help_texts import DOCS, HELP, help_markdown
@@ -69,6 +74,10 @@ TIMELINE_ROW = "Reference image localized"
 STATUS_FILE = "job_status.json"
 STATUS_SECONDS = 15  # the status box on the video hides this long after the last message (no job running)
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp)"
+# Long texts in the settings panel are wrapped at this many characters (fits the narrowest panel, 380 px),
+# not by Qt's word wrap: Neon Player sizes the plugin form by its height at its preferred (wider) width, so
+# Qt-wrapped text that needed one line more at the real width squeezed the whole form (checked offscreen).
+WRAP_CHARS = 40
 
 
 # Speed/accuracy levels: (analyse every n-th frame, analysis resolution, description).
@@ -328,8 +337,7 @@ class JobControls(PropertyWidget):
             b.clicked.connect(lambda _=False, n=name: self._clicked(n))
             row.addWidget(b)
             self.buttons[name] = b
-        self.status = QLabel()
-        self.status.setWordWrap(True)  # long messages wrap instead of being cut off
+        self.status = QLabel()  # long messages are wrapped by _set_text (WRAP_CHARS) instead of being cut off
         self.grid_layout.addLayout(row, 0, 0, 1, 2)
         self.grid_layout.setColumnStretch(0, 1)
         self.grid_layout.addWidget(self.status, 1, 0)
@@ -353,7 +361,7 @@ class JobControls(PropertyWidget):
 
     def _set_text(self, text: str) -> None:
         line = text.split("\n", 1)[0]
-        self.status.setText(line)
+        self.status.setText(textwrap.fill(line, WRAP_CHARS))
         self.status.setToolTip(text if text != line else "")
         self.status.setVisible(bool(line))
 
@@ -369,16 +377,60 @@ class JobControls(PropertyWidget):
         self._set_text(str(value or ""))
 
 
+class CheckWarning(PropertyWidget):
+    """Warning above the buttons when the reference check rates the image risky or unlikely (shown only then).
+
+    In the full-width area of the buttons, not in the label/value grid: that grid cut wrapped text off.
+    """
+
+    @staticmethod
+    def from_property_impl(prop: property) -> "CheckWarning":  # noqa: ARG004
+        return CheckWarning()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.text = QLabel()  # wrapped by _set_text, see WRAP_CHARS
+        self.text.setStyleSheet("color: #e0a030")
+        self.grid_layout.addWidget(self.text, 0, 0)
+        self.grid_layout.setColumnStretch(0, 1)
+        self.grid_layout.addWidget(help_button("reference_check"), 0, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+
+    def on_bind(self, instance: T.Any) -> None:
+        instance.check_changed.connect(self._set_text)  # before super(): new text first, then the visibility refresh
+        super().on_bind(instance)
+
+    def _set_text(self, text: str) -> None:
+        lines = text.split("\n")
+        short = lines[:3] + (["(hover for more advice)"] if len(lines) > 3 else [])  # keep the panel compact
+        self.text.setText("\n".join(textwrap.fill(x, WRAP_CHARS, subsequent_indent="  " if x.startswith("- ") else "") for x in short))
+        self.text.setToolTip(text if len(lines) > 3 else "")
+
+    def setReadOnly(self, read_only: bool) -> None:  # noqa: ARG002 - display only
+        pass
+
+    @property
+    def value(self):  # noqa: ANN201 - no return type, so this never becomes the default widget for str
+        return self.text.text()
+
+    @value.setter
+    def value(self, value) -> None:  # noqa: ANN001
+        self._set_text(str(value or ""))
+
+
 # ---------------------------------------------------------------------- plugin
 class ReferenceImageMapperPlugin(Plugin):
     label = "Reference Image Mapper (planar)"
     status_changed = Signal(str)
+    check_changed = Signal(str)  # warning text of the reference check ("" = no warning)
+    reference_checked = Signal(object)  # (path, ReferenceCheck) from the checking thread
 
     def __init__(self) -> None:
         super().__init__()
         self.render_layer = 5
         self.header_action = HeaderAction()
         self._reference_image = FilePath("")
+        self._check_text = ""
+        self.reference_checked.connect(self._on_reference_checked)  # queued: runs in the GUI thread
         self._range = AnalysisRange.ExportWindow
         self._start_event = ""
         self._end_event = ""
@@ -412,7 +464,39 @@ class ReferenceImageMapperPlugin(Plugin):
         self._ref = None
         self._table = None
         self._load_cached()
+        self._show_check("")
+        try:
+            gui = not self.headless
+        except RuntimeError:  # no Neon Player app (scripts, tests)
+            gui = False
+        if gui and self._reference_ok():
+            threading.Thread(target=self._check_reference, args=(str(self._reference_image),), daemon=True).start()
         self.changed.emit()
+
+    @property
+    @property_params(widget=CheckWarning, primary=True, dont_encode=True,
+                     visibility_source=lambda self: bool(self._check_text), visibility_changed_signal="check_changed")
+    def reference_check(self) -> str:  # display only: warning for a weak reference image
+        return self._check_text
+
+    def _show_check(self, text: str) -> None:
+        self._check_text = text
+        self.check_changed.emit(text)
+
+    def _check_reference(self, path: str) -> None:  # worker thread; ~2-5 s
+        try:
+            result = check_file(path, LocalizerConfig(scene_scale=QUALITY_LEVELS[self._quality][1]))
+        except Exception as exc:  # noqa: BLE001 - the check is advisory; never break image selection
+            logger.warning("reference image check failed: %s", exc)
+            return
+        self.reference_checked.emit((path, result))
+
+    def _on_reference_checked(self, payload: tuple) -> None:
+        path, r = payload
+        if path != str(self._reference_image):
+            return  # another image was selected meanwhile
+        self._set_status(f"Reference image check: {r.summary()}")
+        self._show_check("" if r.rating == GOOD else "\n".join([f"Image check: {r.summary()}", *(f"- {a}" for a in r.advice)]))
 
     @property
     # short option texts: longer ones (e.g. "Export window (trim marks)") make the settings panel scroll sideways

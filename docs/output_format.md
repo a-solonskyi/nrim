@@ -42,6 +42,28 @@ and the numbers, a coverage timeline, the numbers with their denominators, and l
 * Size: ~25 bytes per gaze sample plus the image (< 15 MB up to ~45 min of analysed window at
   200 Hz; a warning is logged above 15 MB).
 
+## `reference_check.html` (`neon-rim check-references FOLDER`)
+
+One self-contained page for a folder of reference images, written before any recording is analysed
+(`src/neon_rim/checker.py`; method and thresholds in `docs/testing.md` 1h). Nothing is written next
+to the images. Overview table, one row per image:
+
+| column | meaning |
+|---|---|
+| traffic light | `good` / `risky` / `unlikely` (rules in the page's note and in `docs/plugin_help.md`, *Image check*) |
+| smallest size found [% of frame width] | smallest simulated size (long side of the image as % of the 1600-px scene-frame width, frontal view; sizes 50, 30, 20, 12, 8, 5) at which the image was found, all larger sizes found too; `-` = not found even at 50 % |
+| max. angle found [deg] | largest simulated viewing angle (30, 45, 60, 70 deg from frontal, horizontal, at 30 % size) up to which every angle was found; `-` = not found frontally at 30 % |
+| features | SIFT features of the image (the mapper's own reference model, max. 6000) |
+| plain area [%] | share of a 12-cell (long side) grid with fewer than 3 features (red in the texture map) |
+| sharpness | variance of the Laplacian on 16-px blocks with texture (grey SD > 6), image at the mapper's working size (long side max. 1280 px); below 100 = blurred |
+| repeated detail [%] | share of details whose correct match is lost to the ratio test (0.8) because another place >= 2 % of the image away looks almost the same; measured on a copy of the image at 60 % size, rotated 8 deg, with noise |
+| empty border [%] | share of the image area covered by uniform rows/columns at the edges (grey SD < 3) or by transparency (alpha < 128), whichever is larger |
+| size [px] | width x height of the image |
+
+Below the table one card per image: verdict, advice, the image and its texture map (green dots =
+features, red = too plain to detect). "Found" in the simulation means localized by the mapper's own
+localizer with every corner within 5 % of the apparent size of the true position.
+
 ## Conventions
 
 * Coordinates: reference image pixels at the image's **original resolution**, origin top-left,

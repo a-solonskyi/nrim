@@ -86,6 +86,9 @@ explanations with links to the docs (same texts: [`docs/plugin_help.md`](docs/pl
 (9 colour-blind-safe palettes, see [`docs/images/heatmap_palettes.png`](docs/images/heatmap_palettes.png);
 only the colours change, never the density values; CLI: `--heatmap-palette`, `--heatmap-sigma-px`). The
 plugin needs no additional packages (it uses NumPy, pandas and OpenCV shipped with Neon Player).
+When a reference image is selected it is checked in the background (a few seconds; same check as
+`neon-rim check-references`): if it is *risky* or *unlikely* to be found, a warning with advice
+appears above the buttons (with its own **?**).
 
 ## Usage
 
@@ -99,6 +102,9 @@ neon-rim map path/to/recording reference.png -o results/P01 --start-event stim.o
 # search one recording for MANY reference images at once -> results/screening/report.html
 # (every 3rd frame at half resolution; approximate, for finding where images appear)
 neon-rim screen path/to/recording "path/to/reference image folder" -o results/screening
+
+# BEFORE a long run: can each reference image be found? traffic light + advice -> reference_check.html
+neon-rim check-references "path/to/reference image folder" -o reference_check.html
 
 # re-render validation views for chosen frames of a finished run
 neon-rim frame results/P01 --frames 120 450 --time-s 12.5

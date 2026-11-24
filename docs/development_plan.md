@@ -118,6 +118,12 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
 * Acceptance: synthetic poster = good, low-texture and repetitive images = unlikely; agreement
   with the p004 outcome reported honestly (whatever it is).
 * Size: S-M. Model: Sonnet 5.5, high.
+* **Done 2026-11-25** (`docs/testing.md` 1h): `src/neon_rim/checker.py`, `neon-rim check-references`,
+  plugin warning with "?" (*Image check*). Synthetic acceptance met. **p004: no predictive value** -
+  all 40 images rated *good* (9 found, 31 not); the p004 images are uncropped photos of whole 3D
+  displays, which the simulation treats as flat posters. Deviation: the plugin warning sits above
+  the button row (full width), not directly under the image: in the label/value grid the wrapped
+  advice was cut off.
 
 ---
 

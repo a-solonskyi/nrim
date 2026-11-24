@@ -178,6 +178,90 @@ Changes: every export (`neon-rim map`, the plugin's *Export*) writes `report.htm
 Not checked: Safari (not automated; please open one report in Safari), real recordings, very long
 windows (size estimated, not measured), the page on a phone-size screen.
 
+## 1h. Reference image checker (development plan 7, 2026-11-25)
+
+Changes: `src/neon_rim/checker.py`, CLI `neon-rim check-references FOLDER [-o reference_check.html]
+[--scene-scale]` (one HTML page for the folder; columns in `docs/output_format.md`), and a warning in
+the plugin. Per image: resolution, SIFT features of the mapper's own `ReferenceModel` and their
+spread (texture map), sharpness (variance of the Laplacian on textured blocks), repeated detail
+(correct match lost to the ratio test because of a look-alike elsewhere in the image), empty or
+transparent border, and a **simulated detectability test**: `neon_rim.synthetic` renders the image
+into static Neon-like views (1600 x 1200, lens distortion, noise, vignetting, cluttered background;
+new `SyntheticScene.set_static_view` / `set_reference`, the trajectory code is unchanged) at 6 sizes
+(long side 50-5 % of the frame width, frontal) and 4 angles (30-70 deg at 30 %), and the mapper's
+`FrameLocalizer` must find it (all corners within 5 % of the apparent size). Traffic light:
+*good* = found down to 12 % and up to 45 deg, no other problem; *unlikely* = not found below 30 %,
+< 100 features, or > 50 % repeated detail; *risky* = the rest (also: long side < 800 px, > 50 %
+plain, sharpness < 100, > 20 % repeated, > 10 % border). The thresholds were fixed on synthetic
+images (sharp / blurred / downscaled poster, low-texture, repetitive) **before** the p004 run and
+not changed after it. Plugin: selecting an image starts the check in a background thread (~2-5 s);
+the result goes to the status line, and for *risky*/*unlikely* a warning (verdict + first two pieces
+of advice, all advice on hover, its own "?" = new help text *Image check*) appears above the buttons.
+
+| check | how | result |
+|---|---|---|
+| acceptance: synthetic poster = good, low-texture and repetitive = unlikely | `test_traffic_light_on_synthetic_images` | poster: good (found down to 8 %, up to 45 deg); low-texture: unlikely (never found, 97 % plain); repetitive: unlikely (never found, 100 % repeated detail; poster 6 %) |
+| each single check flags its problem | `test_single_checks_flag_their_problem` | Gaussian blur sigma 4: sharpness 8 (poster 1647) -> risky; 300 x 400 px: low-resolution advice; white frame and transparent frame measured exactly (+-1 %) |
+| CLI and report | `test_check_references_command` (poster, PNG cut-out with transparent border, unreadable file, non-image file) | good / risky (border) / unlikely ("could not read"); `.txt` ignored; 3 cards; missing folder -> exit code 2 |
+| plugin warning | `test_reference_check_warning` (real check of a low-texture image through the worker function), `test_help_buttons_explain_every_control` (now 16 controls) | warning visible with advice and "?", hidden for *good*, a late result for a previously selected image is ignored, a new selection clears the old warning |
+| no sideways scrolling | real Neon Player 6.1.1 window offscreen (synthetic native recording, temporary HOME), plugin expanded, low-texture image selected so the warning shows, `QT_SCALE_FACTOR` 1 and 2 | panel 400 px (viewport 380 px), plugin form min. width 355 px, no horizontal scroll bar at 1x or 2x; screenshot `docs/images/neon_player_reference_check.png` |
+| speed | p004 folder below, 10-core Mac | 40 images in 1 min 30 s (full resolution), 1 min 12 s (50 %) |
+
+Found and fixed on the way (layout): (1) a first version put the warning under *Reference image* in
+the label/value grid; the word-wrapped advice was cut off there. (2) Above the buttons, Qt's word
+wrap still squeezed the whole form: Neon Player sizes the plugin form by its height at its
+*preferred* width (368 px), wider than the real one (360 px), so text that needed one more line at
+the real width did not get it. This also affected long messages in the existing status line under
+the buttons. Both texts are now wrapped by character count (40), which makes the size exact; 44
+characters made the panel scroll sideways by 3 px.
+
+**Real-data validation (p004 screening).** The 40 reference images of the p004 screening
+(`results/screening_p004`, 2026-11-19: every 3rd frame at 50 % resolution) were copied from
+`~/Downloads/Reference image folder` to `../reference studies/p004_references/`; `found.txt` there
+lists the 9 images with at least one found frame in `screening_summary.csv`. Outcome "found" =
+found by that screening, which also depends on whether the participant ever looked at the object.
+
+Full resolution (`neon-rim check-references`, default, as for `neon-rim map`):
+
+| traffic light | found (9) | not found (31) |
+|---|---|---|
+| good | 9 | 31 |
+| risky | 0 | 0 |
+| unlikely | 0 | 0 |
+
+50 % resolution (`--scene-scale 0.5`, the screening's setting):
+
+| traffic light | found (9) | not found (31) |
+|---|---|---|
+| good | 8 | 27 |
+| risky | 1 | 4 |
+| unlikely | 0 | 0 |
+
+**The traffic light did not predict the p004 outcome.** At full resolution every image is *good*,
+so it says nothing about which 9 were found; at 50 % the *risky* share is the same among found
+(1/9) and not-found images (4/31). No single measure separated the groups either (medians found /
+not found: features 5312 / 5629, plain area 12 / 14 %, sharpness 2861 / 3194, repeated detail 4 / 4 %,
+border 0 / 0 %). Reason, from looking at the images: they are uncropped phone photos (720 x 1280)
+of whole 3D displays, shelves and fridges, with floor, ceiling and other shelves around them. As
+flat pictures they are detailed, sharp and not repetitive, so the simulation, which treats each
+photo as a flat poster, finds them easily. In the store the participant sees the display from other
+viewpoints, its 3D parts and the background change, and it may never have been in view; none of
+this is visible in the image. The checker therefore catches *image* problems (blur, low detail,
+repetition, borders, too small) but cannot tell whether a photo of a 3D scene will be found. This
+caveat is now in the report's note and in the plugin's *Image check* help text. Not done (possible
+next step): detecting "photo of a 3D scene" (e.g. from two photos of the same display taken from
+different positions).
+
+| suite | command | result |
+|---|---|---|
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **98 passed** (3 min 57 s) |
+| full suite, project `.venv` | `pytest` | 84 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
+
+Not checked: the real macOS display (Retina simulated with `QT_SCALE_FACTOR=2`, offscreen), the
+check inside the packaged Neon Player app, *Between two events* with the warning shown (adds rows,
+not width), and how the traffic light performs on references that are flat targets (posters,
+packshots) in a real recording - no such labelled set exists yet.
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

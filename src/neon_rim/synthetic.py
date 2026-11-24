@@ -268,15 +268,28 @@ class _Trajectory:
         away = self._away(t)
         if away > 0:  # turn the head far to the side
             L = L + away * np.array([2.2 * d, 0.3 * d, 0.0])
-        z = L - C
-        z /= np.linalg.norm(z)
-        x = np.cross(np.array([0.0, 1.0, 0.0]), z)
-        x /= np.linalg.norm(x)
-        y = np.cross(z, x)
-        cr, sr = math.cos(roll), math.sin(roll)
-        x, y = cr * x + sr * y, -sr * x + cr * y
-        R = np.stack([x, y, z])
-        return R, -R @ C
+        return look_at_pose(C, L, roll)
+
+
+def look_at_pose(C: np.ndarray, L: np.ndarray, roll: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    """Camera at C looking at L (world coordinates, see _Trajectory.pose), rolled by ``roll`` rad: (R, tvec)."""
+    z = L - C
+    z /= np.linalg.norm(z)
+    x = np.cross(np.array([0.0, 1.0, 0.0]), z)
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    cr, sr = math.cos(roll), math.sin(roll)
+    x, y = cr * x + sr * y, -sr * x + cr * y
+    R = np.stack([x, y, z])
+    return R, -R @ C
+
+
+class _StaticPose:
+    def __init__(self, R: np.ndarray, tv: np.ndarray):
+        self._pose = (R, tv)
+
+    def pose(self, t: float) -> tuple[np.ndarray, np.ndarray]:  # noqa: ARG002
+        return self._pose
 
 
 class SyntheticScene:
@@ -286,11 +299,8 @@ class SyntheticScene:
         self.sc = sc
         self.cam = sc.camera_model()
         self.traj = _Trajectory(sc)
-        self.reference = reference if reference is not None else make_reference_image(sc.seed, *sc.ref_size, sc.ref_style)
-        self.ref_h, self.ref_w = self.reference.shape[:2]
+        self.set_reference(reference if reference is not None else make_reference_image(sc.seed, *sc.ref_size, sc.ref_style))
         self.background = background if background is not None else make_background_image(sc.seed + 1)
-        s = sc.ref_width_m / self.ref_w  # metres per reference pixel
-        self.A_ref = np.array([[s, 0, -s * self.ref_w / 2], [0, s, -s * self.ref_h / 2], [0, 0, 1.0]])
         bg_w_m = 4.5
         sb = bg_w_m / self.background.shape[1]
         self.A_bg = np.array([[sb, 0, -sb * self.background.shape[1] / 2], [0, sb, -sb * self.background.shape[0] / 2], [0, 0, 1.0]])
@@ -305,14 +315,27 @@ class SyntheticScene:
         self._rays = rays.astype(np.float32)
         rr = ((gx - W / 2) ** 2 + (gy - H / 2) ** 2) / ((W / 2) ** 2 + (H / 2) ** 2)
         self._vignette = (1 - sc.vignetting * rr).astype(np.float32)[..., None]
+        self._rng = np.random.default_rng(sc.seed + 202)
+
+    def set_reference(self, reference: np.ndarray) -> None:
+        """(Re)place the reference image (``sc.ref_width_m`` wide); the camera set-up is reused."""
+        self.reference = reference
+        self.ref_h, self.ref_w = reference.shape[:2]
+        s = self.sc.ref_width_m / self.ref_w  # metres per reference pixel
+        self.A_ref = np.array([[s, 0, -s * self.ref_w / 2], [0, s, -s * self.ref_h / 2], [0, 0, 1.0]])
         # Area-averaged image pyramid for anti-aliased minification. INTER_AREA keeps the
         # pixel-area alignment x_level = (x + 0.5) * s - 0.5 that _warp_plane assumes
         # (cv2.pyrDown aligns pixel centres instead and would shift the texture).
-        self._ref_pyr = [self.reference]
+        self._ref_pyr = [reference]
         for lvl in range(1, 5):
             size = (max(1, self.ref_w >> lvl), max(1, self.ref_h >> lvl))
-            self._ref_pyr.append(cv2.resize(self.reference, size, interpolation=cv2.INTER_AREA))
-        self._rng = np.random.default_rng(sc.seed + 202)
+            self._ref_pyr.append(cv2.resize(reference, size, interpolation=cv2.INTER_AREA))
+
+    def set_static_view(self, distance_m: float, azimuth_deg: float = 0.0, elevation_deg: float = 0.0) -> None:
+        """Replace the trajectory by a fixed camera aimed at the reference centre (no motion, no blur)."""
+        az, el = math.radians(azimuth_deg), math.radians(elevation_deg)
+        C = distance_m * np.array([math.sin(az) * math.cos(el), math.sin(el), -math.cos(az) * math.cos(el)])
+        self.traj = _StaticPose(*look_at_pose(C, np.zeros(3)))
 
     # ---- geometry
     def H_ref_to_undistorted(self, t: float) -> np.ndarray:

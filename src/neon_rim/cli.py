@@ -1,4 +1,4 @@
-"""Command-line interface: ``neon-rim map | frame | config | synth``."""
+"""Command-line interface: ``neon-rim map | frame | screen | check-references | config | synth``."""
 
 from __future__ import annotations
 
@@ -126,6 +126,18 @@ def cmd_screen(args) -> int:
     return 0
 
 
+def cmd_check(args) -> int:
+    from .checker import check_folder, write_html  # noqa: PLC0415
+    from .config import LocalizerConfig  # noqa: PLC0415
+
+    cfg = LocalizerConfig(scene_scale=args.scene_scale)
+    results = check_folder(args.folder, cfg, progress=None if args.quiet else _progress_printer())
+    for r in results:
+        print(f"{r.rating:8s} {r.name}: {r.detectability()}")
+    print(f"report: {write_html(results, args.output, args.folder, cfg)}")
+    return 0
+
+
 def cmd_config(args) -> int:
     print(json.dumps(MapperConfig().to_dict(), indent=1))
     return 0
@@ -194,6 +206,14 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("-q", "--quiet", action="store_true")
     sc.set_defaults(func=cmd_screen)
 
+    ck = sub.add_parser("check-references", help="check whether reference images can be found (traffic light + advice); HTML report")
+    ck.add_argument("folder", help="folder with reference images (jpg/png/webp/...)")
+    ck.add_argument("-o", "--output", default="reference_check.html", help="HTML report (default: reference_check.html)")
+    ck.add_argument("--scene-scale", type=float, default=1.0,
+                    help="analysis resolution of the simulated scene frames (default 1.0 = 'map'; 0.5 = 'screen' default)")
+    ck.add_argument("-q", "--quiet", action="store_true")
+    ck.set_defaults(func=cmd_check)
+
     c = sub.add_parser("config", help="print the default settings as JSON")
     c.set_defaults(func=cmd_config)
 
@@ -208,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
-    if args.cmd in ("map", "screen"):
+    if args.cmd in ("map", "screen", "check-references"):
         from .recording import RecordingError  # noqa: PLC0415
 
         try:

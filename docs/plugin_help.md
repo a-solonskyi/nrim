@@ -9,6 +9,27 @@ screen, painting). Its pixels define the coordinate system of all exported gaze 
 * Works poorly for 3D objects (shelves, displays), very low-texture or repetitive images, and
   photos taken at an angle.
 
+## Image check
+
+When you select a reference image, it is checked in the background (a few seconds). A warning
+appears here only if the image is **risky** or **unlikely** to be found; the status line under the
+buttons shows the result for every image (also **good**).
+
+What is checked: resolution; amount and spread of image detail (plain areas cannot be detected);
+sharpness; repeated detail (e.g. a row of identical products); empty or transparent borders; and a
+**simulation**: the image is placed into artificial Neon scene frames at several sizes (5-50 % of
+the frame width) and viewing angles (up to 70 deg), and the mapper must find it there.
+
+* **good**: found down to 12 % of the frame width and up to 45 deg, no other problem.
+* **risky**: found only when large or seen frontally, or another problem (see the advice).
+* **unlikely**: not found below 30 % of the frame width, too little detail, or mostly repeated detail.
+
+The simulation is optimistic (flat, evenly lit, no reflections or motion blur), so a *good* image
+can still fail in a real store, and 3D objects are not detected reliably. A photo of a whole shelf,
+display or fridge is judged as if it were a flat poster, so it can be rated *good* and still not be
+found (real study: 40 such photos all rated *good*, 9 found). The check does not
+change any results. For a whole folder use `neon-rim check-references FOLDER` (HTML report).
+
 ## Analyse
 
 Which part of the recording *Locate* analyses.
