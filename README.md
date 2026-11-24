@@ -79,7 +79,10 @@ bottom of the scene video (the box hides ~15 s after a job ends; switch it off w
 video*); **Stop** ends a running job (results are saved every 20 s and the next run continues from
 there); a message reports the result or the error when the job ends. A **?** next to every
 setting (and under the buttons) explains it; **Help** in the plugin's title bar shows all
-explanations with links to the docs (same texts: [`docs/plugin_help.md`](docs/plugin_help.md)). The
+explanations with links to the docs (same texts: [`docs/plugin_help.md`](docs/plugin_help.md)).
+**Heatmap colours**, *Smoothing*, *Opacity* and *Background* set how the exported heatmaps look
+(9 colour-blind-safe palettes, see [`docs/images/heatmap_palettes.png`](docs/images/heatmap_palettes.png);
+only the colours change, never the density values; CLI: `--heatmap-palette`, `--heatmap-sigma-px`). The
 plugin needs no additional packages (it uses NumPy, pandas and OpenCV shipped with Neon Player).
 
 ## Usage

@@ -5,7 +5,7 @@ Thin adapter around the ``neon_rim`` processing engine (vendored next to this fi
 
 * settings: reference image, which part of the recording to analyse (export window /
   between two events / whole recording), gaze/frame synchronisation, analysis
-  resolution, validation video;
+  resolution, validation video, heatmap palette / smoothing / opacity / background;
 * one compact row of buttons with a one-line status under it:
   - "Locate": localizes the reference image in the selected part of the recording as a
     background job; progress is shown on the scene video (box hides ~15 s after the job
@@ -34,6 +34,7 @@ import threading
 import time
 import traceback
 import typing as T
+from dataclasses import replace
 from enum import Enum
 from pathlib import Path
 
@@ -49,14 +50,16 @@ from pupil_labs.neon_player import Plugin, ProgressUpdate
 try:  # vendored copy (installed plugin)
     from .neon_rim import pipeline as rim_pipeline
     from .neon_rim.camera import CameraModel
-    from .neon_rim.config import LocalizerConfig, MapperConfig, MappingConfig, config_hash
+    from .neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
+    from .neon_rim.config import HEATMAP_PALETTES
     from .neon_rim.help_texts import DOCS, HELP, help_markdown
     from .neon_rim.localization import LOCALIZED, FrameLocalizer, ReferenceModel
     from .neon_rim.mapping import NOT_PROCESSED, LocalizationTable, map_points
 except ImportError:  # development: neon_rim installed as a package
     from neon_rim import pipeline as rim_pipeline
     from neon_rim.camera import CameraModel
-    from neon_rim.config import LocalizerConfig, MapperConfig, MappingConfig, config_hash
+    from neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
+    from neon_rim.config import HEATMAP_PALETTES
     from neon_rim.help_texts import DOCS, HELP, help_markdown
     from neon_rim.localization import LOCALIZED, FrameLocalizer, ReferenceModel
     from neon_rim.mapping import NOT_PROCESSED, LocalizationTable, map_points
@@ -384,6 +387,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._cores = max(1, MAX_CORES - 1)  # leave one core free so the Mac stays responsive
         self._show_outline = True
         self._validation_video = False
+        self._heatmap = HeatmapConfig()  # palette, smoothing, opacity, background of exported heatmaps
         self._ref: ReferenceModel | None = None
         self._camera: CameraModel | None = None
         self._table: LocalizationTable | None = None
@@ -536,6 +540,46 @@ class ReferenceImageMapperPlugin(Plugin):
     def export_validation_video(self, value: bool) -> None:
         self._validation_video = value
 
+    # short labels for the next three ("Heatmap background" made the settings panel scroll sideways)
+    @property
+    @property_params(label="Heatmap colours", widget=Help(DynamicComboWidget), options_source=[
+        (name.capitalize() + (" (default)" if name == "blue" else ""), name) for name in HEATMAP_PALETTES])
+    def heatmap_palette(self) -> str:
+        return self._heatmap.palette
+
+    @heatmap_palette.setter
+    def heatmap_palette(self, value: str) -> None:
+        self._heatmap = replace(self._heatmap, palette=value if value in HEATMAP_PALETTES else "blue")
+
+    @property
+    @property_params(label="Smoothing", min=0.5, max=10.0, step=0.5, decimals=1, widget=Help())
+    def heatmap_smoothing(self) -> float:
+        """Gaussian sigma in % of the reference image's long side."""
+        return round(self._heatmap.sigma_frac * 100, 2)
+
+    @heatmap_smoothing.setter
+    def heatmap_smoothing(self, value: float) -> None:
+        self._heatmap = replace(self._heatmap, sigma_frac=min(10.0, max(0.5, float(value))) / 100)
+
+    @property
+    @property_params(label="Opacity", min=10, max=100, widget=Help())
+    def heatmap_opacity(self) -> int:
+        """Opacity of the heatmap at its maximum, in %."""
+        return int(round(self._heatmap.max_alpha * 100))
+
+    @heatmap_opacity.setter
+    def heatmap_opacity(self, value: int) -> None:
+        self._heatmap = replace(self._heatmap, max_alpha=min(100, max(10, int(round(value)))) / 100)
+
+    @property
+    @property_params(label="Background", widget=Help(DynamicComboWidget), options_source=[("Grey", "gray"), ("Colour", "color")])
+    def heatmap_background(self) -> str:
+        return self._heatmap.background
+
+    @heatmap_background.setter
+    def heatmap_background(self, value: str) -> None:
+        self._heatmap = replace(self._heatmap, background="color" if value == "color" else "gray")
+
     # ------------------------------------------------------------------ helpers
     def _config(self) -> MapperConfig:
         offset = (0.0, 0.0)
@@ -547,6 +591,7 @@ class ReferenceImageMapperPlugin(Plugin):
         cfg = MapperConfig(
             localizer=LocalizerConfig(scene_scale=QUALITY_LEVELS[self._quality][1]),
             mapping=MappingConfig(sync=self._sync.value, gaze_offset_px=offset),
+            heatmap=self._heatmap,
         )
         if rec is not None and self.frame_step > 1:
             cfg = rim_pipeline.mapping_config_for_step(cfg, self.frame_step, np.asarray(rec.scene.time, dtype=np.int64))

@@ -69,6 +69,29 @@ job ends. The same text appears in the status line under the buttons."""),
 *Export* also writes `validation.mp4`: scene frame with the projected outline and gaze next to the
 reference image with the mapped gaze, every 2nd frame. Slower and larger; use it to check the
 mapping by eye. `validation_frames.png` (8 frames) is always written."""),
+    "heatmap_palette": ("Heatmap colours", """\
+Colours of the exported heatmaps; the numbers (density files) are identical for every choice.
+
+* **Blue** (default), **Orange**, **Green**, **Purple**, **Grey**: one hue, light = little,
+  dark = much. Grey is hard to see on the grey background; use *Background = Colour*.
+* **Viridis**, **Magma**, **Inferno**, **Cividis**: perceptually uniform multi-hue maps
+  (dark = little, bright = much). Cividis is optimised for red-green colour blindness.
+
+All of them are **colour-blind safe**: lightness rises steadily from little to much, also under
+simulated red-, green- and blue-blindness (tested). Rainbow/"jet" maps are deliberately not offered:
+their lightness goes up and down, which creates boundaries that are not in the data and hides real
+differences."""),
+    "heatmap_smoothing": ("Smoothing (heatmap)", """\
+Width of the Gaussian blur in % of the reference image's long side (sigma; default 2.5 %, i.e.
+30 px on a 1200 px image). Larger = smoother, fewer details; smaller = more detail, more noise.
+A sigma about the size of the gaze error at your viewing distance (Neon's accuracy, in px on
+the reference) is a common choice; report it. The exact sigma in px is in each heatmap's title and in `summary.json`."""),
+    "heatmap_opacity": ("Opacity (heatmap)", """\
+How strongly the heatmap covers the reference image at its maximum (default 90 %). Lower values
+show more of the image. Areas below 12 % of the maximum fade out. Display only."""),
+    "heatmap_background": ("Background (heatmap)", """\
+How the reference image is shown under the heatmap: **Grey** (default) = light, low-contrast
+greyscale so the colours stand out; **Colour** = light, faded colour image. Display only."""),
     "buttons": ("Buttons", """\
 * **Locate**: finds the reference image in the part chosen under *Analyse* (background job).
   Progress shows on the scene video; a message reports the result. Results are saved every 20 s.

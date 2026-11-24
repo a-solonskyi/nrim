@@ -175,6 +175,53 @@ def test_heatmap_orientation_and_weighting():
     assert d_dur.sum() / (s * s) == pytest.approx(1000.0, rel=0.02)  # total weight preserved (ms)
 
 
+def _lightness(bgr_lut: np.ndarray, cvd: np.ndarray) -> np.ndarray:
+    """CIE L* of 8-bit colours after a linear-RGB colour-vision-deficiency simulation."""
+    rgb = bgr_lut[:, ::-1] / 255.0
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    y = np.clip(lin @ cvd.T, 0, 1) @ [0.2126, 0.7152, 0.0722]
+    return np.where(y > 0.008856, 116 * np.cbrt(y) - 16, 903.3 * y)
+
+
+def test_heatmap_palettes():
+    """Development plan 4b: only colours change; every palette has a legend and is ordered in lightness."""
+    from neon_rim.config import HEATMAP_PALETTES, HeatmapConfig
+    from neon_rim.viz import _lut, make_heatmap
+
+    rng = np.random.default_rng(3)
+    fix = pd.DataFrame({"fixation detected in reference image": True, "fixation x [px]": rng.uniform(0, 400, 30),
+                        "fixation y [px]": rng.uniform(0, 300, 30), "duration [ms]": rng.uniform(80, 900, 30)})
+    ref = np.full((300, 400, 3), 128, np.uint8)
+    base_density, figs = None, {}
+    for name in HEATMAP_PALETTES:
+        fig, density, info = make_heatmap(ref, None, fix, HeatmapConfig(palette=name))
+        if base_density is None:
+            base_density = density
+        assert np.array_equal(density, base_density) and info["palette"] == name  # identical numbers
+        legend = fig[:, -int(190 * 0.9):]  # 400 px reference -> 900 px figure: legend 190 px * 0.9
+        lut = _lut(name)
+        for k in (5, 128, 250):  # the colour bar shows this palette
+            assert np.all(legend == lut[k], axis=2).any(), (name, k)
+        figs[name] = fig
+    assert all(not np.array_equal(figs["blue"], figs[n]) for n in HEATMAP_PALETTES if n != "blue")
+    # colour-blind safe: lightness monotonic for normal vision and simulated protan-/deutan-/tritanopia
+    # (Machado et al. 2009, severity 1); rainbow maps fail this
+    cvd = [np.eye(3),
+           np.array([[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]]),
+           np.array([[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]]),
+           np.array([[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]])]
+    import cv2
+    jet = cv2.applyColorMap(np.arange(256, dtype=np.uint8)[:, None], cv2.COLORMAP_JET)[:, 0]
+    for lut in [_lut(n) for n in HEATMAP_PALETTES] + [jet]:
+        for m in cvd:
+            L = _lightness(lut.astype(float), m)
+            steps = np.diff(L) * np.sign(L[-1] - L[0])
+            ok = steps.min() > -0.5 and abs(L[-1] - L[0]) > 60
+            assert ok == (lut is not jet)
+    with pytest.raises(ValueError):
+        HeatmapConfig(palette="jet")
+
+
 def test_stopped_localization_is_kept_and_resumed(e2e_recording, tmp_path):
     from neon_rim.config import MapperConfig
     from neon_rim.localization import ReferenceModel

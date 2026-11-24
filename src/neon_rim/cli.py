@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
-from .config import MapperConfig
+from .config import HEATMAP_PALETTES, MapperConfig
 
 
 def _progress_printer():
@@ -37,6 +37,8 @@ def _build_config(args) -> MapperConfig:
         mp = replace(mp, sync=args.sync)
     if args.heatmap_sigma_px is not None:
         hm = replace(hm, sigma_px=args.heatmap_sigma_px)
+    if args.heatmap_palette:
+        hm = replace(hm, palette=args.heatmap_palette)
     return MapperConfig(loc, mp, hm)
 
 
@@ -158,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--scene-scale", type=float, help="analyse scene frames at this scale (e.g. 0.5: ~2.5x faster, less accurate)")
     m.add_argument("--frame-step", type=int, default=1, help="analyse every n-th scene frame (default 1 = all; faster, less coverage/precision)")
     m.add_argument("--heatmap-sigma-px", type=float, help="heatmap Gaussian sigma in reference px")
+    m.add_argument("--heatmap-palette", choices=HEATMAP_PALETTES,
+                   help="heatmap colours (default blue; all colour-blind safe; rainbow/jet deliberately not offered)")
     m.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
     m.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error",
                    help="behaviour when the recording has no scene-camera calibration (default: error)")

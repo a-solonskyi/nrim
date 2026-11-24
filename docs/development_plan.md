@@ -65,6 +65,11 @@ measured; if an item goes badly at the recommended level, raise the effort one s
 * Same options for the CLI (`--heatmap-palette`, `--heatmap-sigma-px`).
 * Acceptance: every palette renders with a legend; colourblind-safe palettes marked; test that the
   density values are identical across palettes (only colours change).
+* **Done 2026-11-24** (`docs/testing.md` 1f). All 9 palettes pass the colour-blind check (lightness
+  monotonic under simulated protan-/deutan-/tritanopia), so all are marked safe in the legend.
+  Deviations: plugin smoothing is in % of the image only (px via CLI `--heatmap-sigma-px` or the
+  config file); plugin labels "Smoothing", "Opacity", "Background" (with a "Heatmap" prefix the
+  panel scrolled sideways).
 
 **4c. Interactive HTML export**
 * One self-contained file (`report.html`, works offline, no internet links) per export with:

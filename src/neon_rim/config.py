@@ -79,17 +79,29 @@ class MappingConfig:
             raise ValueError("sync must be 'nearest', 'backward' or 'interpolate'")
 
 
+# single-hue ramps (light = little, dark = much), then perceptually uniform multi-hue maps;
+# rainbow/jet are deliberately not offered (not perceptually ordered, create false boundaries)
+HEATMAP_PALETTES = ("blue", "orange", "green", "purple", "grey", "viridis", "magma", "inferno", "cividis")
+
+
 @dataclass(frozen=True)
 class HeatmapConfig:
     weighting: str = "fixation_duration"  # "gaze", "fixation_count" or "fixation_duration"
     sigma_frac: float = 0.025  # Gaussian sigma as a fraction of the reference image's long side
     sigma_px: float | None = None  # absolute sigma in reference px (overrides sigma_frac)
     background: str = "gray"  # "gray" (muted reference, default) or "color"
-    max_alpha: float = 0.9
+    max_alpha: float = 0.9  # opacity of the heatmap at its maximum
+    palette: str = "blue"  # one of HEATMAP_PALETTES; changes colours only, never the density
 
     def __post_init__(self) -> None:
         if self.weighting not in ("gaze", "fixation_count", "fixation_duration"):
             raise ValueError("weighting must be 'gaze', 'fixation_count' or 'fixation_duration'")
+        if self.palette not in HEATMAP_PALETTES:
+            raise ValueError(f"palette must be one of {', '.join(HEATMAP_PALETTES)}")
+        if self.background not in ("gray", "color"):
+            raise ValueError("background must be 'gray' or 'color'")
+        if not 0 < self.max_alpha <= 1:
+            raise ValueError("max_alpha must be in (0, 1]")
 
 
 @dataclass(frozen=True)

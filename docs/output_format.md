@@ -149,5 +149,5 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `localization` | frames in window, localized, coverage, status counts, median inliers / reprojection error / photometric score, cache use |
 | `gaze` | samples in window, status counts, mapped, coverage, inside counts, possibly occluded, frame-time offsets |
 | `fixations` | counts by status, mapped inside, total duration of mapped fixations inside the image |
-| `outputs.heatmaps` | per weighting: unit, sigma, number of points, total weight, density maximum |
+| `outputs.heatmaps` | per weighting: unit, sigma, palette (colours of the PNG only; the density files do not depend on it), number of points, total weight, density maximum |
 | `definitions` | the definitions of the coverage figures |

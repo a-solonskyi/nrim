@@ -16,11 +16,14 @@ def test_config_command_roundtrip(capsys):
 
 def test_map_and_frame_commands(e2e_recording, tmp_path, capsys):
     out = tmp_path / "out"
-    rc = main(["map", str(e2e_recording.cloud_dir), str(e2e_recording.reference_path), "-o", str(out), "--no-video", "-q", "--scene-scale", "0.5"])
+    rc = main(["map", str(e2e_recording.cloud_dir), str(e2e_recording.reference_path), "-o", str(out), "--no-video", "-q", "--scene-scale", "0.5",
+               "--heatmap-palette", "viridis", "--heatmap-sigma-px", "12"])
     assert rc == 0
     text = capsys.readouterr().out
     assert "frames localized" in text and "gaze samples mapped" in text
-    assert json.loads((out / "summary.json").read_text())["config"]["localizer"]["scene_scale"] == 0.5
+    s = json.loads((out / "summary.json").read_text())
+    assert s["config"]["localizer"]["scene_scale"] == 0.5 and s["config"]["heatmap"]["palette"] == "viridis"
+    assert s["outputs"]["heatmaps"]["gaze"]["palette"] == "viridis" and s["outputs"]["heatmaps"]["gaze"]["sigma_px"] == 12
     assert main(["frame", str(out), "--frames", "5", "--time-s", "1.0", "-o", str(tmp_path / "png")]) == 0
     assert len(list((tmp_path / "png").glob("validation_frame_*.png"))) == 2
 

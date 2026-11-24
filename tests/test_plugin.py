@@ -39,7 +39,8 @@ def test_plugin_class_is_registered(plugin_module):
     cls = plugin_module.ReferenceImageMapperPlugin
     assert issubclass(cls, Plugin) and cls in Plugin.known_classes
     for prop in ("reference_image", "analyse", "start_event", "end_event", "speed_vs_accuracy", "cpu_cores", "sync",
-                 "show_outline", "show_status_on_video", "export_validation_video", "job_controls"):
+                 "show_outline", "show_status_on_video", "export_validation_video", "job_controls",
+                 "heatmap_palette", "heatmap_smoothing", "heatmap_opacity", "heatmap_background"):
         assert isinstance(getattr(cls, prop), property)
     for act in ("locate_reference_image", "stop", "show_reference_view", "export"):  # buttons in JobControls
         assert callable(getattr(cls, act))
@@ -136,7 +137,7 @@ def test_help_buttons_explain_every_control(plugin_module):
     form.show()
     QApplication.processEvents()
     shown = {name for name, wd in form.property_widgets.items() if wd.isVisible()}
-    assert "start_event" in shown and len(shown) == 11
+    assert "start_event" in shown and len(shown) == 15
     keys = set()
     for name in shown:
         q = [b for b in form.property_widgets[name].findChildren(QToolButton) if b.text() == "?"]
@@ -154,6 +155,25 @@ def test_help_buttons_explain_every_control(plugin_module):
     assert mod.docs_dir() == ROOT / "docs"
     form.close()
     mod.HelpWindow.instance.close()
+
+
+def test_heatmap_settings(plugin_module):
+    """Development plan 4b: palette, smoothing, opacity and background reach the export config and are saved."""
+    from neon_rim.config import HEATMAP_PALETTES
+
+    p = plugin_module.ReferenceImageMapperPlugin()
+    assert (p.heatmap_palette, p.heatmap_smoothing, p.heatmap_opacity, p.heatmap_background) == ("blue", 2.5, 90, "gray")
+    p.heatmap_palette, p.heatmap_smoothing, p.heatmap_opacity, p.heatmap_background = "cividis", 4.0, 60, "color"
+    hm = p._heatmap  # passed to MapperConfig(heatmap=...) by _config(), which needs the running app
+    assert (hm.palette, hm.sigma_frac, hm.max_alpha, hm.background) == ("cividis", 0.04, 0.6, "color")
+    state = p.to_dict()
+    assert state["heatmap_palette"] == "cividis" and state["heatmap_smoothing"] == 4.0
+    p.heatmap_palette, p.heatmap_smoothing, p.heatmap_opacity = "jet", 99, 0  # out of range (e.g. edited settings file)
+    assert (p.heatmap_palette, p.heatmap_smoothing, p.heatmap_opacity) == ("blue", 10.0, 10)
+    from qt_property_widgets.widgets import PropertyForm
+
+    w = PropertyForm(p).property_widgets["heatmap_palette"].widget
+    assert [w.itemData(i) for i in range(w.count())] == list(HEATMAP_PALETTES) and w.itemText(0) == "Blue (default)"
 
 
 def test_outline_segments_split_at_nan(plugin_module):

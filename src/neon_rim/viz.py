@@ -2,9 +2,12 @@
 
 Design choices (kept deliberately plain):
 
-* Heatmaps use a single-hue sequential ramp (light = little, dark = much) over a
-  muted greyscale copy of the reference image. Rainbow maps such as "jet" are not
-  offered: they are not perceptually ordered and create artificial bands.
+* Heatmaps use a single-hue sequential ramp (light = little, dark = much; blue by
+  default) or a perceptually uniform multi-hue map (viridis, magma, inferno, cividis)
+  over a muted greyscale copy of the reference image. Rainbow maps such as "jet" are
+  not offered: they are not perceptually ordered and create artificial bands. All
+  offered palettes are ordered in lightness, also under simulated colour-vision
+  deficiency (tested), so they are colour-blind safe.
 * Every figure carries a title stating what is shown, the weighting, the amount of
   data and the smoothing width, plus a legend with units - a heatmap without these
   cannot be interpreted or compared between participants.
@@ -18,7 +21,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from .config import HeatmapConfig
+from .config import HEATMAP_PALETTES, HeatmapConfig
 
 # sequential ramp (one hue, light -> dark), surface and ink colours; hex RGB
 _RAMP = ["#cde2fb", "#b7d3f6", "#9ec5f4", "#86b6ef", "#6da7ec", "#5598e7", "#3987e5", "#2a78d6", "#256abf", "#1c5cab", "#184f95", "#104281", "#0d366b"]
@@ -37,8 +40,22 @@ def bgr(hex_rgb: str) -> tuple[int, int, int]:
     return (int(h[4:6], 16), int(h[2:4], 16), int(h[0:2], 16))
 
 
-def _lut() -> np.ndarray:
-    stops = np.array([bgr(c) for c in _RAMP], dtype=np.float32)
+_SINGLE_HUE = {
+    "blue": _RAMP,
+    "orange": ["#fde8d4", "#f9b27a", "#ec7a2c", "#b85009", "#6e2e03"],
+    "green": ["#dcf2dc", "#98d598", "#4aa94f", "#22722c", "#0c4015"],
+    "purple": ["#ece3f7", "#c0a8e2", "#9068c9", "#5f3899", "#351b5c"],
+    "grey": ["#e6e6e6", "#b0b0b0", "#767676", "#3e3e3e", "#111111"],
+}
+_MULTI_HUE = {"viridis": cv2.COLORMAP_VIRIDIS, "magma": cv2.COLORMAP_MAGMA, "inferno": cv2.COLORMAP_INFERNO, "cividis": cv2.COLORMAP_CIVIDIS}
+assert set(_SINGLE_HUE) | set(_MULTI_HUE) == set(HEATMAP_PALETTES)
+
+
+def _lut(palette: str = "blue") -> np.ndarray:
+    """256 BGR colours of a palette: index 0 = no data ... 255 = maximum."""
+    if palette in _MULTI_HUE:
+        return cv2.applyColorMap(np.arange(256, dtype=np.uint8)[:, None], _MULTI_HUE[palette])[:, 0]
+    stops = np.array([bgr(c) for c in _SINGLE_HUE[palette]], dtype=np.float32)
     x = np.linspace(0, 255, len(stops))
     idx = np.arange(256)
     return np.stack([np.interp(idx, x, stops[:, k]) for k in range(3)], axis=1).astype(np.uint8)
@@ -128,7 +145,7 @@ def render_heatmap(reference: np.ndarray, density: np.ndarray, cfg: HeatmapConfi
     vmax = float(density.max()) if density.size else 0.0
     if vmax > 0:
         v = np.clip(d / vmax, 0, 1)
-        colour = _lut()[np.round(v * 255).astype(np.uint8)]
+        colour = _lut(cfg.palette)[np.round(v * 255).astype(np.uint8)]
         alpha = (cfg.max_alpha * np.clip(v / 0.12, 0, 1))[..., None]  # fade in below 12 % of the maximum
         base = (base * (1 - alpha) + colour * alpha).astype(np.uint8)
     u0 = max(h, w) / 1000.0
@@ -137,7 +154,7 @@ def render_heatmap(reference: np.ndarray, density: np.ndarray, cfg: HeatmapConfi
     # colour bar
     bx, bw = ox + w + int(28 * u), int(22 * u)
     bt, bb = oy + int(30 * u), oy + min(h - int(30 * u), int(430 * u))
-    ramp = _lut()[np.linspace(255, 0, max(2, bb - bt)).astype(np.uint8)]
+    ramp = _lut(cfg.palette)[np.linspace(255, 0, max(2, bb - bt)).astype(np.uint8)]
     canvas[bt:bb, bx:bx + bw] = ramp[:, None, :]
     cv2.rectangle(canvas, (bx, bt), (bx + bw, bb), bgr("#c3c2b7"), 1)
     peak = vmax * 1e4  # per 100 x 100 px patch of the reference: easier to read than per px^2
@@ -145,6 +162,8 @@ def render_heatmap(reference: np.ndarray, density: np.ndarray, cfg: HeatmapConfi
     _text(canvas, "0", (bx + bw + int(8 * u), bb), 0.5 * u, INK)
     _text(canvas, unit, (bx, bt - int(26 * u)), 0.5 * u, INK_SECONDARY)
     _text(canvas, "per 100x100 px", (bx, bt - int(8 * u)), 0.42 * u, INK_SECONDARY)
+    _text(canvas, f"palette: {cfg.palette}", (bx, bb + int(24 * u)), 0.42 * u, INK_SECONDARY)
+    _text(canvas, "colour-blind safe", (bx, bb + int(42 * u)), 0.42 * u, INK_SECONDARY)
     return canvas
 
 
@@ -159,7 +178,7 @@ def make_heatmap(reference: np.ndarray, mapped_gaze: pd.DataFrame | None, mapped
     density, scale = compute_density(x, y, wts, ref_w, ref_h, sigma)
     fig = render_heatmap(reference, density, cfg, f"{label} heatmap", f"{amount}; Gaussian sigma = {sigma:.0f} px", unit)
     info = {
-        "weighting": weighting, "unit": f"{unit} per reference px^2", "sigma_px": float(sigma), "n_points": int(len(x)),
+        "weighting": weighting, "unit": f"{unit} per reference px^2", "sigma_px": float(sigma), "palette": cfg.palette, "n_points": int(len(x)),
         "total_weight": float(np.nansum(wts)), "density_max": float(density.max()) if density.size else 0.0,
         "density_scale_px_per_reference_px": float(scale),
     }

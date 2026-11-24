@@ -134,6 +134,30 @@ Not checked: texts not yet reviewed by the user; `header_action` is checked only
 6.1.1 (if 6.1.0 lacks it, the Help button is missing there; the "?" buttons do not depend on it);
 links opened from the Help window (they point to local `.md` files and open in the system's default app).
 
+## 1f. Heatmap colour palettes (development plan 4b, 2026-11-24)
+
+Changes: `HeatmapConfig.palette` (`blue` default, `orange`, `green`, `purple`, `grey`, `viridis`,
+`magma`, `inferno`, `cividis`; anything else, e.g. `jet`, is refused); the legend shows the palette
+and "colour-blind safe"; `summary.json` `outputs.heatmaps.<weighting>.palette`. CLI
+`--heatmap-palette` (next to the existing `--heatmap-sigma-px`). Plugin: *Heatmap colours*,
+*Smoothing* (% of the image's long side), *Opacity* (%), *Background* (grey / colour), each with a "?".
+
+| check | how | result |
+|---|---|---|
+| density identical across palettes, only colours change | `test_heatmap_palettes`: same fixations through all 9 palettes | density arrays bit-identical; figures differ |
+| every palette has a legend | same test: colour-bar pixels equal the palette's colours | passed for all 9 |
+| colour-blind safe | same test: CIE L* of the 256 palette colours, normal vision and simulated protan-, deutan-, tritanopia (Machado et al. 2009, severity 1): monotonic (no step < -0.5 L*) with a range > 60 L* | all 9 pass (worst step -0.14 L*, 8-bit rounding); `jet` fails (control) |
+| CLI | `test_map_and_frame_commands` with `--heatmap-palette viridis --heatmap-sigma-px 12` | palette and sigma in `summary.json` |
+| plugin settings | `test_heatmap_settings`: defaults, values reach the export config, saved in the settings, out-of-range values clamped | passed |
+| visual check | all palettes and *Background = Colour* at 60 % opacity rendered on a synthetic reference | `docs/images/heatmap_palettes.png` |
+| no sideways scrolling | real Neon Player 6.1.1 window offscreen (as in 1e), scale 1 and 2 | none after shortening the labels ("Heatmap background" etc. made it scroll by 12 px) |
+| full suite, Neon Player env (after 4a + 4b) | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **88 passed** (3 min 26 s) |
+| full suite, project `.venv` | `pytest` | 76 passed, 1 skipped (plugin tests: Neon Player not installed, expected) |
+
+Not checked: real recordings (only synthetic data); the plugin export with a non-default palette
+end-to-end inside Neon Player (the headless export job uses the default; the setting is passed
+through `MapperConfig.heatmap`, covered by `test_heatmap_settings`).
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like
