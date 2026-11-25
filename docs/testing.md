@@ -118,7 +118,8 @@ Use it for manual and real-data checks of the plugin and the CLI (e.g. set the e
 
 Changes: a **?** button next to every setting (the property's usual widget plus the button, via
 `property_params(widget=Help())`) and one under the button row; **Help** in the plugin header
-(Neon Player's `header_action`). Both open one help window (Markdown in a `QTextBrowser`). The
+(Neon Player's `header_action`). Both open one help window (Markdown in a `QTextBrowser`; since
+2026-11-25 a "?" opens a pop-up instead, see below). The
 texts live in `src/neon_rim/help_texts.py`; `docs/plugin_help.md` is generated from it, and the
 installer now also copies `docs/*.md` next to the plugin so the Help window links work offline.
 
@@ -133,6 +134,22 @@ installer now also copies `docs/*.md` next to the plugin so the Help window link
 Texts reviewed and approved by the user (`docs/plugin_help.md`, 2026-11-24). Not checked: `header_action` is checked only in Neon Player
 6.1.1 (if 6.1.0 lacks it, the Help button is missing there; the "?" buttons do not depend on it);
 links opened from the Help window (they point to local `.md` files and open in the system's default app).
+
+**Update 2026-11-25 (user request): "?" opens a pop-up, not a window.** The explanation appears in a
+bubble (`HelpPopup`, a frameless `QTextBrowser` tool window, 560 px wide) next to its "?" (below it,
+or above it when there is no room; kept inside the screen) and closes with its **x**, Esc, or a click
+elsewhere (the focus leaves it);
+**Help** in the header still opens the window with all texts and doc links.
+
+| check | how | result |
+|---|---|---|
+| every "?" opens its text in a pop-up, fully on screen, no scroll bar | `test_help_buttons_explain_every_control` (updated) | passed |
+| user test on the Mac (first version, `Qt.Popup`) | real Neon Player | **failed**: opened correctly, but did not close and the whole program stuttered (a Qt popup grabs all mouse/keyboard input). Replaced by a tool window that grabs nothing |
+| second version closes with x, Esc and a focus change; is not a popup | same test: x clicked, Esc sent, another window activated (offscreen) | passed |
+| placement and look in the real Neon Player 6.1.1 window | offscreen, 1920 x 1200 screen, "?" of *Image check* and *Speed vs accuracy* | pop-up right-aligned with the "?", above it near the screen bottom. At 440 px the speed table wrapped "resolution" mid-word, so 560 px. A scroll bar left from a shorter text made two texts (*Image check*, *Heatmap colours*) scroll although they fit; fixed (scroll bar only when a text exceeds 520 px height) |
+
+Not checked: the second version on the real Mac display (focus and click-outside close are handled
+by macOS there) - to be confirmed by the user.
 
 ## 1f. Heatmap colour palettes (development plan 4b, 2026-11-24)
 

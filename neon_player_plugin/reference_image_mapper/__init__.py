@@ -44,7 +44,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QSizePolicy, QTextBrowser, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QSizePolicy, QTextBrowser, QToolButton, QVBoxLayout, QWidget
 from qt_property_widgets.utilities import FilePath, property_params
 from qt_property_widgets.widgets import DynamicComboWidget, PropertyWidget
 
@@ -278,12 +278,68 @@ class HelpWindow(QTextBrowser):
         return w
 
 
+class HelpPopup(QTextBrowser):
+    """One explanation in a bubble next to its "?" button; closes with its x, Esc or a click elsewhere."""
+
+    instance: "HelpPopup | None" = None
+    WIDTH, MAX_HEIGHT = 560, 520
+
+    def __init__(self) -> None:
+        super().__init__()
+        # not Qt.Popup: that grabs all input; in Neon Player on macOS it never closed and stalled playback
+        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
+        self.setOpenExternalLinks(True)
+        self.close_button = QToolButton(self)
+        self.close_button.setText("✕")
+        self.close_button.setToolTip("Close (Esc)")
+        self.close_button.setAccessibleName("Close help")
+        self.close_button.clicked.connect(self.close)
+        QApplication.instance().focusWindowChanged.connect(self._focus_changed)
+
+    def _focus_changed(self, window: object) -> None:
+        if self.isVisible() and window is not self.windowHandle():  # clicked elsewhere / other app
+            self.close()
+
+    def keyPressEvent(self, event: object) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+        else:
+            super().keyPressEvent(event)
+
+    def resizeEvent(self, event: object) -> None:
+        super().resizeEvent(event)
+        self.close_button.move(self.width() - self.close_button.width() - 6, 6)
+
+    @classmethod
+    def show_for(cls, key: str, button: QWidget) -> "HelpPopup":
+        if cls.instance is None:
+            cls.instance = HelpPopup()
+        w = cls.instance
+        title, text = HELP[key]
+        w.setMarkdown(f"### {title}\n\n{text}\n")
+        w.document().setTextWidth(cls.WIDTH - 2 * w.frameWidth())  # = viewport width (margins are inside)
+        h = min(cls.MAX_HEIGHT, int(w.document().size().height()) + 2 * w.frameWidth() + 4)
+        w.resize(cls.WIDTH, h)
+        # a scroll bar left from a shorter text narrows the page so that it no longer fits
+        w.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if h == cls.MAX_HEIGHT else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # right edge at the button's right edge, below it; above it / inside the screen when there is no room
+        scr = button.screen().availableGeometry()
+        corner = button.mapToGlobal(button.rect().bottomRight())
+        x = max(scr.left(), min(corner.x() - cls.WIDTH, scr.right() - cls.WIDTH))
+        y = corner.y() if corner.y() + h <= scr.bottom() else max(scr.top(), corner.y() - button.height() - h)
+        w.move(x, y)
+        w.show()
+        w.raise_()
+        w.activateWindow()  # gets Esc; a click elsewhere then moves the focus away and closes it
+        return w
+
+
 def help_button(key: str) -> QToolButton:
     b = QToolButton()
     b.setText("?")
     b.setToolTip(f"What is '{HELP[key][0]}'?")
     b.setAccessibleName(f"Help: {HELP[key][0]}")
-    b.clicked.connect(lambda _=False: HelpWindow.show_help(key))
+    b.clicked.connect(lambda _=False: HelpPopup.show_for(key, b))
     return b
 
 

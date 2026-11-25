@@ -127,6 +127,8 @@ def test_settings_panel_layout(plugin_module):
 
 def test_help_buttons_explain_every_control(plugin_module):
     """Development plan 4a: a "?" next to every setting and the button row, a Help button in the header."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QToolButton
     from qt_property_widgets.widgets import PropertyForm
 
@@ -144,9 +146,16 @@ def test_help_buttons_explain_every_control(plugin_module):
         q = [b for b in form.property_widgets[name].findChildren(QToolButton) if b.text() == "?"]
         assert len(q) == 1, name
         q[0].click()
-        win = mod.HelpWindow.instance
+        pop = mod.HelpPopup.instance
         title, text = mod.HELP["buttons" if name == "job_controls" else name]
-        assert win.isVisible() and title in win.windowTitle() and text.split()[2] in win.toPlainText()
+        assert pop.isVisible() and pop.isWindow() and pop.toPlainText().startswith(title) and text.split()[2] in pop.toPlainText()
+        assert pop.screen().availableGeometry().contains(pop.frameGeometry())  # fully on screen
+        assert not pop.verticalScrollBar().isVisible()  # every text fits without scrolling
+        assert pop.windowType() == Qt.WindowType.Tool  # not Popup: a Qt popup grabs all input and stalled Neon Player
+        # closes with its x, with Esc, and when the focus goes to another window (a click elsewhere)
+        [lambda: pop.close_button.click(), lambda: QTest.keyClick(pop, Qt.Key.Key_Escape),
+         lambda: (form.activateWindow(), QApplication.processEvents())][len(keys) % 3]()
+        assert not pop.isVisible(), name
         keys.add("buttons" if name == "job_controls" else name)
     assert keys == set(mod.HELP)  # every text is used, every control has one
     assert p.header_action.name == "Help"
