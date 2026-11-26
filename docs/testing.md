@@ -148,8 +148,8 @@ elsewhere (the focus leaves it);
 | second version closes with x, Esc and a focus change; is not a popup | same test: x clicked, Esc sent, another window activated (offscreen) | passed |
 | placement and look in the real Neon Player 6.1.1 window | offscreen, 1920 x 1200 screen, "?" of *Image check* and *Speed vs accuracy* | pop-up right-aligned with the "?", above it near the screen bottom. At 440 px the speed table wrapped "resolution" mid-word, so 560 px. A scroll bar left from a shorter text made two texts (*Image check*, *Heatmap colours*) scroll although they fit; fixed (scroll bar only when a text exceeds 520 px height) |
 
-Not checked: the second version on the real Mac display (focus and click-outside close are handled
-by macOS there) - to be confirmed by the user.
+**Confirmed by the user on the real Mac (2026-11-26):** the second version opens next to its "?",
+closes with x, Esc and a click on the video, and Neon Player plays without stuttering afterwards.
 
 ## 1f. Heatmap colour palettes (development plan 4b, 2026-11-24)
 
@@ -192,8 +192,11 @@ Changes: every export (`neon-rim map`, the plugin's *Export*) writes `report.htm
 | full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **94 passed** (3 min 44 s) |
 | full suite, project `.venv` | `pytest` | 81 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
 
-Not checked: Safari (not automated; please open one report in Safari), real recordings, very long
-windows (size estimated, not measured), the page on a phone-size screen.
+**Safari, real recording - confirmed by the user (2026-11-26):** plugin export of `cat_study`
+(2:15 - 2:40, `cat.jpg`), `report.html` opened in Safari: heatmap, layer switch, opacity slider,
+fixation hover info and play-through work.
+
+Not checked: very long windows (size estimated, not measured), the page on a phone-size screen.
 
 ## 1h. Reference image checker (development plan 7, 2026-11-25)
 
