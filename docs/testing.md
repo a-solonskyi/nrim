@@ -331,6 +331,10 @@ screenshot).** Changes to the AOI editor:
 Found on the way: the final mouse position of a drag was only applied by the last move event; it is
 now also applied on release.
 
+**Confirmed by the user on the real Mac (2026-11-27):** after re-installing the plugin, the AOI editor
+(pointer/V, moving, delete key, rename, colour square, right-click menu), the light name labels and
+the *AOIs* help text are OK.
+
 | suite | command | result |
 |---|---|---|
 | full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **112 passed** (4 min 11 s; with the label test) |

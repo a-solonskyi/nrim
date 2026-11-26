@@ -157,6 +157,8 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   statistics of the last *Export* (not live); rule and margin are set via CLI/config file, not in the
   plugin panel; a fixation that is not mapped ends a visit (unknown is not "still inside"); AOI names
   in the PNG figures are ASCII only (OpenCV font; plugin, report and CSVs show any name).
+  Editor changed after the user's test (pointer/V, move, delete key, readable rename, colour column,
+  context menu, name labels); confirmed by the user on the Mac with the *AOIs* help text (2026-11-27).
 
 ---
 
