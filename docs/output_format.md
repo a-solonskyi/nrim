@@ -20,6 +20,9 @@ written to (the Neon Player plugin caches localizations in Neon Player's own
 | `validation_frames.png` | 8 side-by-side validation views (scene frame with projected outline and gaze / reference image with mapped gaze) |
 | `validation.mp4` | the same view for every 2nd frame (optional; H.264 if PyAV is available) |
 | `report.html` | interactive report, one self-contained file that works offline (see below) |
+| `aoi_metrics.csv` | one row per AOI: hit, time to first fixation (with censoring flag), fixations, durations, visits, gaze dwell, exposure (only if AOIs are defined, see "AOIs") |
+| `aoi_fixations.csv` | one row per fixation and AOI: assignment of every fixation |
+| `aois.json` | copy of the AOIs used (same format as the AOI file) |
 
 ## `report.html`
 
@@ -29,6 +32,9 @@ background), scanpath with hover information per fixation (id, start, duration, 
 samples, position), play-through of the fixations in time, a time-range filter (also from the
 timeline by dragging, or `report.html#range=2,10` in seconds) that applies to the image, the heatmap
 and the numbers, a coverage timeline, the numbers with their denominators, and links to the files.
+With AOIs: an AOI layer (switch *AOIs*) and an AOI table with the numbers of `aoi_metrics.csv` for
+the whole analysis window (the time-range filter does not apply to it; checked against the CSV in
+`tests/test_aoi.py`).
 
 * Times: seconds from the first scene frame of the analysed window (the page embeds integer ms).
 * The numbers are computed by the page from the embedded rows of `gaze_mapped.csv` (samples with
@@ -41,6 +47,79 @@ and the numbers, a coverage timeline, the numbers with their denominators, and l
   `heatmap_*_density.npy` files.
 * Size: ~25 bytes per gaze sample plus the image (< 15 MB up to ~45 min of analysed window at
   200 Hz; a warning is logged above 15 MB).
+
+## AOIs (areas of interest)
+
+**Defining AOIs.** In Neon Player: *Reference view* (draw rectangles and polygons, move and reshape them, name, colour,
+delete, grid, import; see the "?" there). Everything is saved at once to **`<image name>.aois.json` next
+to the reference image** (`cat.jpg` -> `cat.aois.json`); `neon-rim map` and the plugin's *Export* use
+this file automatically, so all tools use the same AOIs. Command line alternatives: `--aois FILE`, or
+`--aoi-grid 3x3` (rows x columns of equal cells named `r1c1`, `r1c2`, ...).
+The file can also be written by hand or by a script:
+
+```json
+{"format": "neon-rim AOIs", "version": 1,
+ "image": {"file": "cat.jpg", "width": 1200, "height": 1600, "sha256": ""},
+ "aois": [{"name": "logo", "shape": "rectangle", "color": "#e69f00",
+           "points": [[100, 50], [400, 50], [400, 200], [100, 200]]},
+          {"name": "claim", "shape": "polygon", "color": "#56b4e9",
+           "points": [[500, 900], [1100, 950], [800, 1300]]}]}
+```
+
+* `points`: corners in reference image pixels at the image's original resolution (the coordinates of
+  `gaze_mapped.csv`); at least 3; any polygon (even-odd rule for self-crossing outlines).
+* Names must be unique. `image.width`/`height` must equal the reference image's size (otherwise the
+  run stops with an error); `sha256` (of the decoded pixels, as `summary.json` `reference_image.sha256`)
+  is optional and only produces a warning when it differs.
+
+**Assignment rules** (`config.aoi`, CLI `--aoi-rule`, `--aoi-margin-px`):
+
+* A point is in an AOI if it lies inside the polygon or on its outline; `margin_px` (default 0)
+  enlarges every AOI by that distance, for fixations and gaze samples alike.
+* Fixations: `fixation_rule = "position"` (default): the mapped fixation position (`fixation x/y [px]`)
+  is in the AOI; `"samples"`: at least `min_sample_fraction` (0.5) of the fixation's mapped gaze samples
+  are in the AOI (fixations without gaze samples: position). Only fixations with `mapping status ==
+  "mapped"` are assigned; all others are unknown (`in aoi` empty) - as in the heatmaps.
+* **Overlapping AOIs: a fixation or sample counts for every AOI it is in** (no hidden priority), so
+  shares of overlapping AOIs can add up to more than 1.
+
+**Metrics** (`aoi_metrics.csv`, one row per recording x AOI, long format; column reference below):
+
+* Everything counts **observed** data only: mapped gaze samples and mapped fixations in the analysis
+  window. Unmapped time is unknown time, not "not looking". `exposure [ms]` (mapped gaze samples x
+  sample interval) says how much was observed; `dwell share of exposure` = dwell / exposure is the
+  measure that is comparable between recordings with different localization coverage.
+* Time to first fixation is measured from `window start [ns]` (export window / events / first data of
+  the recording). AOIs never fixated have `ttff censored = TRUE` and an empty time: in survival models
+  use `window duration [ms]` as the censoring time (R code below).
+* Fixations overlapping the window are counted with their full duration (as in `fixations_mapped.csv`).
+* Visits are runs of consecutive fixations in the AOI. A fixation that is not mapped ends a visit
+  (it is not known where it was), so visits/revisits can be over-counted when localization drops
+  out; check `exposure [ms]`.
+* Not computed: AOI transition matrix, visit durations (open a request if needed).
+
+**Reading AOI metrics in R** (one export folder per recording; checked by `tests/test_aoi.py`):
+
+```r
+library(readr); library(dplyr); library(survival); library(lme4)
+files <- Sys.glob("exports/*/aoi_metrics.csv")   # one export folder per recording
+m <- bind_rows(lapply(files, read_csv, show_col_types = FALSE,
+                      col_types = cols(`window start [ns]` = col_character(), .default = col_guess())))
+m <- m |> mutate(
+  recording = `recording id`,
+  # time to first fixation; never fixated = censored at the end of the window
+  ttff_s = coalesce(`time to first fixation [ms]`, `window duration [ms]`) / 1000,
+  fixated = !`ttff censored`,
+  dwell_share = `dwell share of exposure`)        # dwell / time with mapped gaze
+# Which AOIs are looked at sooner? Cox model, recordings as clusters
+print(coxph(Surv(ttff_s, fixated) ~ aoi + cluster(recording), data = m))
+# Share of the observed time on each AOI: mixed model with a random intercept per recording
+print(summary(lmer(dwell_share ~ aoi + (1 | recording), data = m)))
+```
+
+Add participant/condition columns (e.g. by joining a `participants.csv` on `recording id`) and put
+them into the models (`~ aoi * condition`). With few recordings the mixed model may report a
+singular fit; that is a property of the data, not an error.
 
 ## `reference_check.html` (`neon-rim check-references FOLDER`)
 
@@ -180,6 +259,40 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `photometric cells` | integer |  | grid cells used for the photometric score |
 | `h11 .. h33` | double |  | homography undistorted scene px -> reference px (row-major); empty if not localized |
 
+### `aoi_metrics.csv`
+
+| column | type | unit | description |
+|---|---|---|---|
+| `recording id` | string |  | recording identifier |
+| `aoi` | string |  | AOI name (unique per AOI file) |
+| `window start [ns]` | integer (int64) | ns, UTC epoch | start of the analysis window, clipped to the data (whole recording: first gaze sample or scene frame, whichever is earlier) |
+| `window duration [ms]` | double | ms | length of the analysis window, clipped to the data; censoring time for 'time to first fixation' |
+| `exposure [ms]` | double | ms | mapped gaze samples in the window x gaze sample interval: time during which the reference was localized and the gaze could be mapped (on or off the image); everything else is unknown. Same value in every row of a recording |
+| `aoi hit` | logical (NA without fixation data) |  | TRUE if at least one fixation was in the AOI |
+| `time to first fixation [ms]` | double | ms | start of the first fixation in the AOI minus 'window start [ns]' (0 if that fixation was already in progress at the window start); empty if the AOI was never fixated (then 'ttff censored' is TRUE) |
+| `ttff censored` | logical (NA without fixation data) |  | TRUE if no fixation was in the AOI: time to first fixation is right-censored at 'window duration [ms]' |
+| `first fixation duration [ms]` | double | ms | duration of that first fixation; empty if none |
+| `fixations` | integer |  | fixations in the AOI |
+| `total fixation duration [ms]` | double | ms | sum of their durations (unchanged from the fixation detector) |
+| `visits` | integer |  | runs of consecutive fixations (in time order) in the AOI; any other fixation - in no or another AOI, off the image, or not mapped (unknown) - ends a visit |
+| `revisits` | integer |  | visits - 1 (0 if fewer than 2 visits) |
+| `gaze samples` | integer |  | mapped gaze samples in the AOI (all samples, also during saccades) |
+| `gaze dwell [ms]` | double | ms | gaze samples x gaze sample interval (median interval, as the gaze heatmap) |
+| `dwell share of reference` | double | 0-1 | gaze samples / mapped gaze samples inside the reference image; overlapping AOIs can sum to more than 1 |
+| `dwell share of exposure` | double | 0-1 | gaze samples / mapped gaze samples = gaze dwell / exposure |
+
+### `aoi_fixations.csv`
+
+| column | type | unit | description |
+|---|---|---|---|
+| `recording id` | string |  | recording identifier |
+| `fixation id` | integer |  | as in fixations_mapped.csv |
+| `start timestamp [ns]` | integer (int64) | ns, UTC epoch | unchanged |
+| `duration [ms]` | double | ms | unchanged |
+| `mapping status` | string |  | as in fixations_mapped.csv; only 'mapped' fixations are assigned |
+| `aoi` | string |  | AOI name; one row per fixation and AOI |
+| `in aoi` | logical (NA if not mapped) |  | assignment by the configured rule (aoi.fixation_rule): 'position' (default) = mapped fixation position inside the AOI; 'samples' = at least aoi.min_sample_fraction (0.5) of its mapped gaze samples inside (position if it has none); empty if the fixation is not 'mapped' (unknown) |
+| `aoi sample fraction` | double | 0-1 | share of the fixation's mapped gaze samples inside the AOI; empty if it has none |
 ### `summary.json` (main keys)
 
 | key | content |
@@ -193,6 +306,7 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `localization` | frames in window, localized, coverage, status counts, median inliers / reprojection error / photometric score, cache use |
 | `gaze` | samples in window, status counts, mapped, coverage, inside counts, possibly occluded, frame-time offsets |
 | `fixations` | counts by status, mapped inside, total duration of mapped fixations inside the image |
+| `aois` | `null` without AOIs; else `source` (AOI file or "given"), `count`, `names`, `window_ns` (window start/end used for the AOI metrics), `image_sha256_matches` (`false`: the AOI file was saved for other pixels of a same-size image - check the AOIs); the assignment rules are in `config.aoi` |
 | `outputs.report` | `report.html`: file name and size in bytes |
 | `outputs.heatmaps` | per weighting: unit, sigma, palette (colours of the PNG only; the density files do not depend on it), number of points, total weight, density maximum |
 | `definitions` | the definitions of the coverage figures |

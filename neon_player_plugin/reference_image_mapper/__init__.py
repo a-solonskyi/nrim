@@ -14,7 +14,9 @@ Thin adapter around the ``neon_rim`` processing engine (vendored next to this fi
     ends; setting "Status on video"), the result (or the error) in a message when the
     job ends; partial results are kept;
   - "Stop": stops the running job (work done so far is kept and reused);
-  - "Reference view": the reference image with the mapped gaze of the current frame;
+  - "Reference view": the reference image with the mapped gaze of the current frame; AOIs are
+    drawn and edited there (saved next to the image as ``<image name>.aois.json``) and the AOI
+    statistics of the last export are shown in a table;
   - "Export" (or Neon Player's "Export all"): mapped gaze/fixation CSVs, heatmaps, scanpath
     and validation images for the export window (frames not yet localized are localized
     first), honouring the gaze offset of the Gaze Data plugin;
@@ -42,9 +44,12 @@ from enum import Enum
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QSizePolicy, QTextBrowser, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QShortcut
+from PySide6.QtWidgets import (QApplication, QColorDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMenu,
+                               QMessageBox, QSizePolicy, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTextBrowser,
+                               QToolButton, QVBoxLayout, QWidget)
 from qt_property_widgets.utilities import FilePath, property_params
 from qt_property_widgets.widgets import DynamicComboWidget, PropertyWidget
 
@@ -52,6 +57,7 @@ from pupil_labs.neon_player import Plugin, ProgressUpdate
 
 try:  # vendored copy (installed plugin)
     from .neon_rim import pipeline as rim_pipeline
+    from .neon_rim.aoi import COLORS, aoi_path, contains, grid_aois, load_aois, parse_grid, polygon_area, rectangle, save_aois, unique_name
     from .neon_rim.camera import CameraModel
     from .neon_rim.checker import GOOD, check_file
     from .neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
@@ -61,6 +67,7 @@ try:  # vendored copy (installed plugin)
     from .neon_rim.mapping import NOT_PROCESSED, LocalizationTable, map_points
 except ImportError:  # development: neon_rim installed as a package
     from neon_rim import pipeline as rim_pipeline
+    from neon_rim.aoi import COLORS, aoi_path, contains, grid_aois, load_aois, parse_grid, polygon_area, rectangle, save_aois, unique_name
     from neon_rim.camera import CameraModel
     from neon_rim.checker import GOOD, check_file
     from neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
@@ -203,41 +210,439 @@ def summary_text(summary: dict, min_inliers: int) -> str:
     return text
 
 
-class ReferenceView(QWidget):
-    """Reference image with the mapped gaze of the current frame."""
+class AOICanvas(QWidget):
+    """The reference image with its AOIs and the mapped gaze; AOIs are drawn and edited with the mouse.
 
-    def __init__(self, reference_bgr: np.ndarray) -> None:
+    Modes: "" = pointer: click an AOI to select it, drag it to move it, drag a corner of the selected AOI to
+    reshape it; "rectangle" = drag; "polygon" = click corners, close with a double-click, Enter or a click
+    on the first corner (Esc cancels).
+    """
+
+    edited = Signal()  # AOIs changed (the view saves them)
+    selection_changed = Signal(int)
+
+    def __init__(self, image: QImage, aois: list[dict]) -> None:
         super().__init__()
-        self.setWindowTitle("Reference Image Mapper - reference view")
-        rgb = np.ascontiguousarray(reference_bgr[:, :, ::-1])
-        h, w = rgb.shape[:2]
-        self._ref = QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
-        self._label = QLabel()
-        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._label.setMinimumSize(320, 320)
-        self._status = QLabel("")
-        lay = QVBoxLayout(self)
-        lay.addWidget(self._label, 1)
-        lay.addWidget(self._status)
-        self.resize(560, 680)
-        self.update_view(np.zeros((0, 2)), "")
+        self.image, self.aois = image, aois
+        self.mode, self.selected = "", -1
+        self.draft: list[list[float]] = []  # corners being drawn, reference px
+        self.gaze = np.zeros((0, 2))
+        self._drag: int | None = None  # corner of the selected AOI being moved
+        self._move: list | None = None  # moving the selected AOI: [press position, its points at the press, moved?]
+        self._mouse: QPointF | None = None
+        self.setMinimumSize(320, 320)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
-    def update_view(self, points_ref: np.ndarray, status_text: str) -> None:
-        size = self._label.size()
-        pix = QPixmap.fromImage(self._ref).scaled(size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        s = pix.width() / self._ref.width()
-        p = QPainter(pix)
+    def _fit(self) -> tuple[float, float, float]:  # scale, x/y offset of the image in the widget
+        s = min(self.width() / self.image.width(), self.height() / self.image.height())
+        return s, (self.width() - self.image.width() * s) / 2, (self.height() - self.image.height() * s) / 2
+
+    def to_ref(self, pos: QPointF) -> list[float]:  # clamped to the image area
+        s, ox, oy = self._fit()
+        w, h = self.image.width(), self.image.height()
+        return [min(w - 0.5, max(-0.5, (pos.x() - ox) / s - 0.5)), min(h - 0.5, max(-0.5, (pos.y() - oy) / s - 0.5))]
+
+    def to_widget(self, x: float, y: float) -> QPointF:
+        s, ox, oy = self._fit()
+        return QPointF(ox + (x + 0.5) * s, oy + (y + 0.5) * s)
+
+    def select(self, i: int) -> None:
+        if i != self.selected:
+            self.selected = i
+            self.selection_changed.emit(i)
+        self.update()
+
+    def add(self, aoi: dict) -> None:
+        aoi.update(name=unique_name(f"AOI {len(self.aois) + 1}", [a["name"] for a in self.aois]), color=COLORS[len(self.aois) % len(COLORS)])
+        self.aois.append(aoi)
+        self.select(len(self.aois) - 1)
+        self.edited.emit()
+
+    def finish_polygon(self) -> None:
+        pts, self.draft = self.draft, []
+        if len(pts) >= 3 and polygon_area(pts) > 0:
+            self.add({"shape": "polygon", "points": pts})
+        self.update()
+
+    def _corner_at(self, pos: QPointF) -> int | None:
+        if 0 <= self.selected < len(self.aois):
+            for k, (x, y) in enumerate(self.aois[self.selected]["points"]):
+                q = self.to_widget(x, y)
+                if abs(q.x() - pos.x()) <= 6 and abs(q.y() - pos.y()) <= 6:
+                    return k
+        return None
+
+    def mousePressEvent(self, event: object) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        pos = event.position()
+        pt = self.to_ref(pos)
+        if self.mode == "rectangle":
+            self.draft = [pt, pt]
+        elif self.mode == "polygon":
+            first = self.to_widget(*self.draft[0]) if self.draft else None
+            if len(self.draft) >= 3 and abs(first.x() - pos.x()) <= 8 and abs(first.y() - pos.y()) <= 8:
+                self.finish_polygon()
+                return
+            self.draft.append(pt)
+        else:
+            self._drag = self._corner_at(pos)
+            if self._drag is None:
+                hits = [i for i, a in enumerate(self.aois) if contains(a["points"], [pt[0]], [pt[1]])[0]]
+                # where AOIs overlap the selected one stays selected; otherwise the one drawn last (on top)
+                self.select(self.selected if self.selected in hits else hits[-1] if hits else -1)
+                if hits:
+                    self._move = [pos, np.array(self.aois[self.selected]["points"], dtype=float), False]
+        self.update()
+
+    def mouseMoveEvent(self, event: object) -> None:
+        self._mouse = event.position()
+        pt = self.to_ref(self._mouse)
+        if self.mode == "rectangle" and self.draft:
+            self.draft[1] = pt
+        elif self._drag is not None:
+            a = self.aois[self.selected]
+            if a["shape"] == "rectangle":  # the opposite corner stays where it is
+                new = rectangle("", *a["points"][(self._drag + 2) % 4], *pt)["points"]
+            else:
+                new = [list(p) for p in a["points"]]
+                new[self._drag] = pt
+            if polygon_area(new) >= 1:  # never collapses to zero area
+                a["points"] = new
+                self._drag = int(np.argmin([np.hypot(x - pt[0], y - pt[1]) for x, y in new]))
+        elif self._move is not None:
+            start, orig, moved = self._move
+            s = self._fit()[0]
+            d = np.array([self._mouse.x() - start.x(), self._mouse.y() - start.y()]) / s
+            if moved or np.abs(d).max() * s > 3:  # a click is not a move
+                size = np.array([self.image.width(), self.image.height()])
+                lo, hi = np.minimum(0, -0.5 - orig.min(axis=0)), np.maximum(0, size - 0.5 - orig.max(axis=0))  # stays on the image
+                self.aois[self.selected]["points"] = (orig + np.clip(d, lo, hi)).tolist()
+                self._move[2] = True
+        self.update()
+
+    def mouseReleaseEvent(self, event: object) -> None:
+        if self._drag is not None or self._move is not None:
+            self.mouseMoveEvent(event)  # the release position is the final one
+        if self.mode == "rectangle" and len(self.draft) == 2:
+            self.draft[1] = self.to_ref(event.position())
+            (x0, y0), (x1, y1) = self.draft
+            self.draft = []
+            s = self._fit()[0]
+            if abs(x1 - x0) * s >= 4 and abs(y1 - y0) * s >= 4:  # not a click
+                self.add(rectangle("", x0, y0, x1, y1))
+        elif self._drag is not None:
+            self._drag = None
+            self.edited.emit()
+        elif self._move is not None:
+            moved, self._move = self._move[2], None
+            if moved:
+                self.edited.emit()
+        self.update()
+
+    def mouseDoubleClickEvent(self, event: object) -> None:
+        if self.mode == "polygon":
+            last = self.to_widget(*self.draft[-1]) if self.draft else None
+            pos = event.position()
+            if last is None or abs(last.x() - pos.x()) + abs(last.y() - pos.y()) > 3:  # not already added by a press
+                self.draft.append(self.to_ref(pos))
+            self.finish_polygon()
+
+    def keyPressEvent(self, event: object) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.draft = []
+            self.update()
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.finish_polygon()
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, event: object) -> None:  # noqa: ARG002
+        s, ox, oy = self._fit()
+        p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for x, y in np.asarray(points_ref, dtype=float).reshape(-1, 2):
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawImage(QRectF(ox, oy, self.image.width() * s, self.image.height() * s), self.image)
+        for i, a in enumerate(self.aois):
+            poly = QPolygonF([self.to_widget(x, y) for x, y in a["points"]])
+            c, fill = QColor(a["color"]), QColor(a["color"])
+            fill.setAlpha(70 if i == self.selected else 25)
+            p.setBrush(fill)
+            p.setPen(QPen(QColor("white"), 4))
+            p.drawPolygon(poly)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(c, 3 if i == self.selected else 2))
+            p.drawPolygon(poly)
+            p.setPen(QPen(QColor("#0b0b0b")))
+            p.drawText(poly.boundingRect().topLeft() + QPointF(5, 15), a["name"])
+            if i == self.selected:
+                for q in poly:
+                    p.fillRect(QRectF(q.x() - 4, q.y() - 4, 8, 8), c)
+        if self.draft:
+            pts = [self.to_widget(x, y) for x, y in self.draft]
+            p.setPen(QPen(QColor("#eb6834"), 2, Qt.PenStyle.DashLine))
+            if self.mode == "rectangle":
+                p.drawRect(QRectF(pts[0], pts[1]))
+            else:
+                p.drawPolyline(QPolygonF(pts + ([self._mouse] if self._mouse is not None else [])))
+        for x, y in np.asarray(self.gaze, dtype=float).reshape(-1, 2):
             if np.isfinite(x) and np.isfinite(y):
-                c = QPointF((x + 0.5) * s - 0.5, (y + 0.5) * s - 0.5)
+                c = self.to_widget(x, y)
                 p.setPen(QPen(QColor("white"), 5))
                 p.drawEllipse(c, 12, 12)
                 p.setPen(QPen(QColor("#eb6834"), 3))
                 p.drawEllipse(c, 12, 12)
         p.end()
-        self._label.setPixmap(pix)
+
+
+class NameDelegate(QStyledItemDelegate):
+    """AOI name editor that is readable in Neon Player's dark theme: its 20-px cell padding left the
+    editor 0 px high, with grey text on a dark background (found by the user; reproduced offscreen)."""
+
+    def createEditor(self, parent: QWidget, option: object, index: object) -> QWidget:
+        editor = super().createEditor(parent, option, index)
+        editor.setStyleSheet("background: #ffffff; color: #0b0b0b; border: 2px solid #2a78d6; padding: 0 4px;"
+                             " selection-background-color: #2a78d6; selection-color: #ffffff;")
+        return editor
+
+    def updateEditorGeometry(self, editor: QWidget, option: object, index: object) -> None:  # noqa: ARG002
+        editor.setGeometry(option.rect)  # the whole cell, not the padded text area
+
+
+class ReferenceView(QWidget):
+    """Reference image with the mapped gaze of the current frame, AOI editor and AOI statistics table.
+
+    AOIs are saved at every change to ``aoi_file`` (``<image name>.aois.json`` next to the image).
+    """
+
+    COLUMNS = ("", "AOI", "Fixations", "First fix. [s]", "Fixation [s]", "Dwell [s]", "% exposure")  # "": colour
+    STATS = ("fixations", "time to first fixation [ms]", "total fixation duration [ms]", "gaze dwell [ms]", "dwell share of exposure")
+
+    def __init__(self, reference_bgr: np.ndarray, aoi_file: Path | None = None, sha256: str = "", image_file: str = "") -> None:
+        super().__init__()
+        self.setWindowTitle("Reference Image Mapper - reference view and AOIs")
+        rgb = np.ascontiguousarray(reference_bgr[:, :, ::-1])
+        h, w = rgb.shape[:2]
+        self._ref = QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+        self.aoi_file, self._sha, self._image_file = aoi_file, sha256, image_file
+        self.aois: list[dict] = []
+        self._blocked = ""  # the AOI file could not be read: never overwrite it
+        self._saved = ""
+        self._stats: pd.DataFrame | None = None
+        self._stats_note, self._edited_since_stats = "", False
+        if aoi_file is not None and Path(aoi_file).is_file():
+            try:
+                self.aois = load_aois(aoi_file, w, h)[0]
+            except ValueError as exc:
+                self._blocked = f"{exc}. Fix or delete that file; until then AOI changes are not saved."
+        self.canvas = AOICanvas(self._ref, self.aois)
+        self.canvas.edited.connect(self._on_edited)
+        self.canvas.selection_changed.connect(self._select_row)
+
+        tools = QHBoxLayout()
+        self.mode_buttons: dict[str, QToolButton] = {}
+        for text, mode, tip in (("Pointer", "", "Select an AOI, drag it to move it, drag a corner to reshape it (key V)"),
+                                ("Rectangle", "rectangle", "Drag on the image to draw a rectangle"),
+                                ("Polygon", "polygon", "Click the corners; double-click, Enter or click the first corner to close; Esc cancels")):
+            b = QToolButton()
+            b.setText(text)
+            b.setCheckable(True)
+            b.setStyleSheet("QToolButton:checked { background: #2a78d6; color: #ffffff; }")  # active tool, also in the dark theme
+            b.setToolTip(tip)
+            b.toggled.connect(lambda on, m=mode: self.set_mode(m if on else ""))
+            tools.addWidget(b)
+            self.mode_buttons[mode] = b
+        self.buttons: dict[str, QToolButton] = {}
+        for text, fn, tip in (("Grid...", self._ask_grid, "Add rows x columns of equal cells"),
+                              ("Import...", self._ask_import, "Add the AOIs of another AOI file (same image size)"),
+                              ("Colour...", self._ask_color, "Colour of the selected AOI"),
+                              ("Delete", self.delete_selected, "Delete the selected AOI (delete key)")):
+            b = QToolButton()
+            b.setText(text)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            tools.addWidget(b)
+            self.buttons[text] = b
+        tools.addStretch(1)
+        tools.addWidget(help_button("aois"))
+        # window shortcuts; while a name is being typed the text field gets these keys instead
+        for key, fn in (("V", lambda: self.set_mode("")), ("Delete", self.delete_selected), ("Backspace", self.delete_selected)):
+            QShortcut(QKeySequence(key), self).activated.connect(fn)
+
+        self.table = QTableWidget(0, len(self.COLUMNS))
+        self.table.setHorizontalHeaderLabels(self.COLUMNS)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.setItemDelegateForColumn(1, NameDelegate(self.table))
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._table_menu)
+        self.table.cellClicked.connect(lambda row, col: col == 0 and (self.canvas.select(row), self._ask_color()))
+        self.table.itemChanged.connect(self._renamed)
+        self.table.itemSelectionChanged.connect(self._table_selected)
+        self._status = QLabel("")
+        self._note = QLabel("")
+        self._note.setWordWrap(True)
+        lay = QVBoxLayout(self)
+        lay.addLayout(tools)
+        lay.addWidget(self.canvas, 1)
+        lay.addWidget(self._status)
+        lay.addWidget(self.table)
+        lay.addWidget(self._note)
+        self.resize(640, 900)
+        self.set_mode("")
+        self._fill_table()
+
+    # ---------------------------------------------------------- gaze display
+    def update_view(self, points_ref: np.ndarray, status_text: str) -> None:
+        self.canvas.gaze = points_ref
+        self.canvas.update()
         self._status.setText(status_text)
+
+    # ------------------------------------------------------------ AOI editing
+    def set_mode(self, mode: str) -> None:
+        self.canvas.mode, self.canvas.draft = mode, []
+        for m, b in self.mode_buttons.items():
+            b.blockSignals(True)
+            b.setChecked(m == mode)
+            b.blockSignals(False)
+        self.canvas.setCursor(Qt.CursorShape.CrossCursor if mode else Qt.CursorShape.ArrowCursor)
+        self.canvas.update()
+
+    def delete_selected(self) -> None:
+        i = self.canvas.selected
+        if 0 <= i < len(self.aois):
+            del self.aois[i]
+            self.canvas.select(-1)
+            self._on_edited()
+
+    def add_grid(self, rows: int, cols: int) -> None:
+        for a in grid_aois(self._ref.width(), self._ref.height(), rows, cols):
+            a["name"] = unique_name(a["name"], [b["name"] for b in self.aois])
+            self.aois.append(a)
+        self._on_edited()
+
+    def import_file(self, path: str | Path) -> int:
+        """Add the AOIs of an AOI file made for an image of the same size (names made unique)."""
+        new = load_aois(path, self._ref.width(), self._ref.height())[0]
+        for a in new:
+            a["name"] = unique_name(a["name"], [b["name"] for b in self.aois])
+            self.aois.append(a)
+        self._on_edited()
+        return len(new)
+
+    def set_color(self, i: int, color: str) -> None:
+        self.aois[i]["color"] = QColor(color).name()
+        self._on_edited()
+
+    def _ask_grid(self) -> None:
+        text, ok = QInputDialog.getText(self, "AOI grid", "Rows x columns, e.g. 3x3 (cells r1c1, r1c2, ...):", text="3x3")
+        if ok:
+            try:
+                self.add_grid(*parse_grid(text))
+            except ValueError as exc:
+                QMessageBox.warning(self, "AOI grid", str(exc))
+
+    def _ask_import(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import AOIs", "", "AOI files (*.aois.json *.json)")
+        if path:
+            try:
+                self.import_file(path)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Import AOIs", str(exc))
+
+    def _ask_color(self) -> None:
+        i = self.canvas.selected
+        if not 0 <= i < len(self.aois):
+            QMessageBox.information(self, "AOI colour", "Select an AOI first (click it or its row in the table).")
+            return
+        c = QColorDialog.getColor(QColor(self.aois[i]["color"]), self, f"Colour of '{self.aois[i]['name']}'")
+        if c.isValid():
+            self.set_color(i, c.name())
+
+    def row_menu(self, row: int) -> QMenu:
+        """Right-click menu of a table row (the row's AOI gets selected)."""
+        self.canvas.select(row)
+        menu = QMenu(self)
+        menu.addAction("Rename").triggered.connect(lambda *_: self.table.editItem(self.table.item(row, 1)))
+        menu.addAction("Colour...").triggered.connect(lambda *_: self._ask_color())
+        menu.addAction("Delete").triggered.connect(lambda *_: self.delete_selected())
+        return menu
+
+    def _table_menu(self, pos: object) -> None:
+        row = self.table.rowAt(pos.y())
+        if row >= 0:
+            self.row_menu(row).exec(self.table.viewport().mapToGlobal(pos))
+
+    def _renamed(self, item: QTableWidgetItem) -> None:
+        i = item.row()
+        if item.column() != 1 or not 0 <= i < len(self.aois):
+            return
+        others = [a["name"] for k, a in enumerate(self.aois) if k != i]
+        self.aois[i]["name"] = unique_name(item.text(), others) if item.text().strip() else self.aois[i]["name"]
+        self._on_edited()
+
+    def _select_row(self, i: int) -> None:
+        self.table.blockSignals(True)
+        self.table.clearSelection()
+        if i >= 0:
+            self.table.selectRow(i)
+        self.table.blockSignals(False)
+
+    def _table_selected(self) -> None:
+        rows = sorted({ix.row() for ix in self.table.selectedIndexes()})
+        self.canvas.select(rows[0] if rows else -1)
+
+    def _on_edited(self) -> None:
+        self._edited_since_stats = self._stats is not None
+        if self.aoi_file is not None and not self._blocked:
+            try:
+                save_aois(self.aoi_file, self.aois, self._ref.width(), self._ref.height(), self._sha, self._image_file)
+                self._saved = f"AOIs saved to {Path(self.aoi_file).name} (next to the reference image)."
+            except (OSError, ValueError) as exc:
+                self._saved = f"AOIs NOT saved: {exc}"
+        self._fill_table()
+        self.canvas.update()
+
+    # ------------------------------------------------------------- statistics
+    def set_stats(self, metrics: pd.DataFrame | None, note: str = "") -> None:
+        """Show ``aoi_metrics.csv`` of an export in the table (matched by AOI name)."""
+        self._stats, self._stats_note, self._edited_since_stats = metrics, note, False
+        self._fill_table()
+
+    def _fill_table(self) -> None:
+        stats = {} if self._stats is None else {r["aoi"]: r for r in self._stats.to_dict("records")}
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(self.aois))
+        for i, a in enumerate(self.aois):
+            swatch = QPixmap(14, 14)
+            swatch.fill(QColor(a["color"]))
+            colour = QTableWidgetItem(QIcon(swatch), "")
+            colour.setFlags(colour.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            colour.setToolTip("Click to change the colour")
+            self.table.setItem(i, 0, colour)
+            self.table.setItem(i, 1, QTableWidgetItem(a["name"]))  # editable: double-click to rename
+            r = stats.get(a["name"], {})
+            for c, key in enumerate(self.STATS, start=2):
+                v = r.get(key)
+                text = "-" if v is None or pd.isna(v) else str(int(v)) if key == "fixations" else \
+                    f"{100 * v:.1f}" if key.startswith("dwell share") else f"{v / 1000:.2f}"
+                cell = QTableWidgetItem(text)
+                cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.table.setItem(i, c, cell)
+        self.table.blockSignals(False)
+        self._select_row(self.canvas.selected)
+        if self._blocked:
+            note = f"AOI file not read: {self._blocked}"
+        elif self._stats is None:
+            note = "AOI statistics appear here after Export (export window). Draw AOIs with Rectangle / Polygon."
+        else:
+            note = self._stats_note + (" AOIs were edited since: export again to update the numbers." if self._edited_since_stats else "")
+        self._note.setText("\n".join(x for x in (note, self._saved) if x))
 
 
 # ------------------------------------------------------------------------ help
@@ -507,6 +912,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._show_status = True
         self._timer: QTimer | None = None
         self._view: ReferenceView | None = None
+        self._aoi_stats: tuple[pd.DataFrame, str] | None = None  # aoi_metrics.csv of the last export, note
 
     # ----------------------------------------------------------------- settings
     @property
@@ -519,6 +925,10 @@ class ReferenceImageMapperPlugin(Plugin):
         self._reference_image = FilePath(value)
         self._ref = None
         self._table = None
+        self._aoi_stats = None
+        if self._view is not None:  # it edits the AOIs of the previous image
+            self._view.close()
+            self._view = None
         self._load_cached()
         self._show_check("")
         try:
@@ -882,6 +1292,8 @@ class ReferenceImageMapperPlugin(Plugin):
         last = self._read_status() if self.recording is not None else {}
         if last.get("state") in ("done", "failed", "stopped"):
             self._set_status(last.get("message", ""))
+        if last.get("output"):  # AOI table of the last export
+            self._load_aoi_stats(last["output"])
 
     def on_disabled(self) -> None:
         if self._timer is not None:
@@ -947,6 +1359,8 @@ class ReferenceImageMapperPlugin(Plugin):
     def _on_job_finished(self) -> None:
         st = self._finish_job()
         state = st.get("state")
+        if state == "done" and self._job_kind == "export":
+            self._load_aoi_stats(st.get("output", ""))
         if state == "done":
             QMessageBox.information(None, "Reference Image Mapper", st.get("message", "Finished."))
         elif state == "failed":
@@ -1066,13 +1480,33 @@ class ReferenceImageMapperPlugin(Plugin):
         yield from self._run_with_status(title, work)
 
     def show_reference_view(self) -> None:
-        """Open a window with the reference image and the mapped gaze of the current frame."""
+        """Open a window with the reference image, the mapped gaze of the current frame, the AOI editor and AOI statistics."""
         if not self._prepare():
             QMessageBox.warning(None, "Reference Image Mapper", "Select a reference image first.")
             return
-        self._view = ReferenceView(self._ref.image)
+        if self._view is not None:  # one editor per AOI file
+            self._view.close()
+        ref = Path(self._reference_image)
+        self._view = ReferenceView(self._ref.image, aoi_path(ref), self._ref.sha256, ref.name)
+        if self._aoi_stats is not None:
+            self._view.set_stats(*self._aoi_stats)
         self._view.show()
         self.trigger_scene_update()
+
+    def _load_aoi_stats(self, export_dir: str) -> None:
+        """AOI statistics of an export for the Reference view, if that export was made with the current image."""
+        try:
+            out = Path(export_dir)
+            summary = json.loads((out / "summary.json").read_text())
+            if self._ref is None or summary["reference_image"]["sha256"] != self._ref.sha256 or not (out / "aoi_metrics.csv").is_file():
+                return
+            metrics = pd.read_csv(out / "aoi_metrics.csv")
+        except Exception:  # noqa: BLE001 - display only; a missing or old export is not an error
+            return
+        when = str(summary.get("created_utc", ""))[:16].replace("T", " ")
+        self._aoi_stats = (metrics, f"Statistics of the export of {when} UTC (export window) in {out}.")
+        if self._view is not None:
+            self._view.set_stats(*self._aoi_stats)
 
     def export(self, destination: Path = Path()) -> None:
         """Write mapped data and figures for the export window to ``destination/reference_image_mapper``."""
@@ -1108,6 +1542,8 @@ class ReferenceImageMapperPlugin(Plugin):
             msg = (f"Export written to {out}\nReference image found in {loc['frames_localized']:,} of "
                    f"{loc['frames_analysed']:,} analysed frames; {gz['mapped']:,} of {gz['samples_in_window']:,} gaze samples mapped "
                    f"(speed/accuracy {self._quality}).")
+            if res.summary.get("aois"):
+                msg += f"\nAOI statistics for {res.summary['aois']['count']} AOIs: aoi_metrics.csv (table in the Reference view)."
             return {"message": msg, "output": str(out)}
 
         yield from self._run_with_status(title, work)

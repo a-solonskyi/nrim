@@ -37,6 +37,8 @@ td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; 
 .foot { padding:0 20px 24px; }
 .note { color:var(--ink2); font-size:12px; }
 ul.files { columns:2; padding-left:18px; }
+#aoitable td, #aoitable th { padding:3px 3px; font-size:12px; }
+#aoitable th { white-space:nowrap; text-align:right; }
 </style>
 </head>
 <body>
@@ -56,6 +58,7 @@ ul.files { columns:2; padding-left:18px; }
   <label>Opacity <input id="opacity" type="range" min="0.1" max="1" step="0.05"></label>
   <label>Background <select id="bg"><option value="gray">grey</option><option value="color">colour</option></select></label>
   <label><input id="scan" type="checkbox" checked> Scanpath</label>
+  <label><input id="aoishow" type="checkbox" checked> AOIs</label>
   <label>Time from <input id="from" type="number" step="0.1"> to <input id="to" type="number" step="0.1"> s</label>
   <button id="reset" type="button">Whole window</button>
   <button id="play" type="button">Play</button>
@@ -77,6 +80,11 @@ ul.files { columns:2; padding-left:18px; }
   <aside>
     <h2>Numbers for the selected time range</h2>
     <table id="numbers"></table>
+    <div id="aoibox" hidden>
+      <h2>AOIs (whole analysis window)</h2>
+      <table id="aoitable"></table>
+      <div class="note" id="aoinote"></div>
+    </div>
     <h2>Gaze samples by mapping status</h2>
     <table id="statuses"></table>
     <h2>Heatmap legend</h2>
@@ -104,10 +112,11 @@ const MAPPED = G.statuses.indexOf("mapped");
 const all = [].concat(G.t, FR.t, F ? F.t : []);
 const TMIN = all.length ? Math.min.apply(null, all) : 0, TMAX = all.length ? Math.max.apply(null, all) : 1;
 const st = { weight: F ? "fixation_duration" : "gaze", palette: D.heatmap.palette, opacity: D.heatmap.opacity,
-             bg: D.heatmap.background, scan: true, a: TMIN, b: TMAX, ph: null, playing: false, speed: 1 };
+             bg: D.heatmap.background, scan: true, aoi: true, a: TMIN, b: TMAX, ph: null, playing: false, speed: 1 };
 const fmt = (v, d) => v.toLocaleString("en-US", { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
 const pct = (k, n) => n ? " (" + fmt(100 * k / n, 1) + " %)" : "";
 const inRange = (t) => t >= st.a && t <= st.b;
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 
 // ------------------------------------------------------------------ image layers
 const img = new Image();
@@ -218,8 +227,40 @@ function shownFixations() {
     if (F.mapped[i] && F.in[i] && inRange(F.t[i]) && (st.ph === null || F.t[i] <= st.ph)) idx.push(i);
   return idx.sort((p, q) => F.t[p] - F.t[q]);
 }
+function drawAOIs() {  // under the scanpath
+  if (!D.aois || !st.aoi) return;
+  const u = LONG / 1000;
+  for (const a of D.aois) {
+    el("polygon", { points: a.points.map((p) => p[0] + "," + p[1]).join(" "), fill: a.color, "fill-opacity": 0.08,
+                    stroke: a.color, "stroke-width": 2.5 * u, "pointer-events": "none" });
+    const x = Math.min.apply(null, a.points.map((p) => p[0])), y = Math.min.apply(null, a.points.map((p) => p[1]));
+    const t = el("text", { x: x + 6 * u, y: y + 20 * u, "font-size": 16 * u, fill: "#0b0b0b", stroke: "#fff",
+                           "stroke-width": 3 * u, "paint-order": "stroke", "pointer-events": "none" });
+    t.textContent = a.name;
+  }
+}
+function drawAOITable() {  // numbers of aoi_metrics.csv (whole window)
+  const M = D.aoi_metrics;
+  if (!M) return;
+  $("aoibox").hidden = false;
+  const cell = (id, v, d, div) => "<td class='n'><span id='" + id + "' data-value='" + (v === null ? "nan" : v) + "'>" +
+    (v === null ? "-" : fmt(v / div, d)) + "</span></td>";
+  let h = "<tr><th style='text-align:left'>AOI</th><th title='fixations'>fix.</th><th title='time to first fixation [s]'>1st s</th>" +
+    "<th title='total fixation duration [s]'>fix. s</th><th title='gaze dwell [s]'>dwell s</th><th title='dwell share of exposure [%]'>% exp.</th></tr>";
+  M.aoi.forEach((name, k) => {
+    h += "<tr><td><span style='color:" + D.aois[k].color + "'>&#9632;</span> " + esc(name) + "</td>" +
+      cell("aoi-" + k + "-fixations", M.fixations[k], 0, 1) + cell("aoi-" + k + "-ttff-ms", M.ttff_ms[k], 2, 1000) +
+      cell("aoi-" + k + "-fix-ms", M.fix_ms[k], 2, 1000) + cell("aoi-" + k + "-dwell-ms", M.dwell_ms[k], 2, 1000) +
+      cell("aoi-" + k + "-share", M.share_exposure[k], 1, 0.01) + "</tr>";
+  });
+  $("aoitable").innerHTML = h;
+  $("aoinote").textContent = "As aoi_metrics.csv; the time range above does not apply. fix. = fixations, 1st = time to first fixation " +
+    "(- = never fixated), fix. s = their total duration, % exp. = dwell / time with mapped gaze (exposure, " +
+    fmt((M.exposure_ms || 0) / 1000, 2) + " s).";
+}
 function drawScanpath() {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
+  drawAOIs();
   const idx = shownFixations(), u = LONG / 1000, lw = 2 * u;
   for (let j = 0; j + 1 < idx.length; j++) {
     const p = idx[j], q = idx[j + 1];
@@ -356,6 +397,8 @@ function init() {
   $("opacity").oninput = (e) => { st.opacity = +e.target.value; drawImage(); };
   $("bg").onchange = (e) => { st.bg = e.target.value; drawImage(); };
   $("scan").onchange = (e) => { st.scan = e.target.checked; drawScanpath(); };
+  if (!D.aois) { $("aoishow").checked = false; $("aoishow").disabled = true; }
+  $("aoishow").onchange = (e) => { st.aoi = e.target.checked; drawScanpath(); };
   $("from").onchange = () => setRange(1000 * +$("from").value, st.b);
   $("to").onchange = () => setRange(st.a, 1000 * +$("to").value);
   $("reset").onclick = () => setRange(TMIN, TMAX);
@@ -374,7 +417,7 @@ function init() {
   const m = /range=([-\d.]+),([-\d.]+)/.exec(location.hash);  // e.g. report.html#range=2,10 (seconds)
   if (m) { st.a = Math.max(TMIN, Math.round(1000 * +m[1])); st.b = Math.min(TMAX, Math.round(1000 * +m[2])); }
   $("figure").style.maxWidth = "calc(78vh * " + (W / H).toFixed(4) + ")";  // whole image visible with the timeline below
-  makeBackgrounds(); update();
+  makeBackgrounds(); drawAOITable(); update();
   document.body.dataset.ready = "1";  // checked by the automated test
 }
 img.onload = init;

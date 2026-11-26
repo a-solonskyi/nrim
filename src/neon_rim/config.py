@@ -105,10 +105,30 @@ class HeatmapConfig:
 
 
 @dataclass(frozen=True)
+class AOIConfig:
+    """Assignment to areas of interest (definitions: docs/output_format.md, 'AOI metrics')."""
+
+    # "position" (default): a fixation is in an AOI if its mapped position (fixation x/y [px]) lies inside;
+    # "samples": if at least min_sample_fraction of its mapped gaze samples lie inside
+    fixation_rule: str = "position"
+    min_sample_fraction: float = 0.5
+    margin_px: float = 0.0  # every AOI is enlarged by this many reference px (fixations and gaze samples)
+
+    def __post_init__(self) -> None:
+        if self.fixation_rule not in ("position", "samples"):
+            raise ValueError("fixation_rule must be 'position' or 'samples'")
+        if not 0 < self.min_sample_fraction <= 1:
+            raise ValueError("min_sample_fraction must be in (0, 1]")
+        if not self.margin_px >= 0:
+            raise ValueError("margin_px must be >= 0")
+
+
+@dataclass(frozen=True)
 class MapperConfig:
     localizer: LocalizerConfig = LocalizerConfig()
     mapping: MappingConfig = MappingConfig()
     heatmap: HeatmapConfig = HeatmapConfig()
+    aoi: AOIConfig = AOIConfig()
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -126,6 +146,7 @@ class MapperConfig:
             localizer=build(LocalizerConfig, data.get("localizer", {})),
             mapping=build(MappingConfig, data.get("mapping", {})),
             heatmap=build(HeatmapConfig, data.get("heatmap", {})),
+            aoi=build(AOIConfig, data.get("aoi", {})),
         )
 
 

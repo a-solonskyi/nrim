@@ -93,6 +93,19 @@ def _compose(body: np.ndarray, title: str, subtitle: str, legend_w: int):
     return canvas, (pad, top), u
 
 
+def draw_aois(img: np.ndarray, aois, sx: float, sy: float) -> None:
+    """AOI outlines with names (in place). ``sx``/``sy``: figure px per reference px."""
+    u = max(img.shape[:2]) / 1000.0
+    for a in aois or []:
+        p = np.round((np.asarray(a["points"], dtype=float) + 0.5) * [sx, sy] - 0.5).astype(np.int32)
+        cv2.polylines(img, [p], True, (255, 255, 255), max(3, int(round(5 * u))), cv2.LINE_AA)
+        cv2.polylines(img, [p], True, bgr(a["color"]), max(1, int(round(2.5 * u))), cv2.LINE_AA)
+        # shortcut: OpenCV's Hershey font has ASCII only (other letters become '?'); report.html shows any name
+        org = (int(p[:, 0].min() + 6 * u), int(p[:, 1].min() + 22 * u))
+        cv2.putText(img, a["name"], org, cv2.FONT_HERSHEY_SIMPLEX, 0.6 * u, (255, 255, 255), max(3, int(round(4 * u))), cv2.LINE_AA)
+        cv2.putText(img, a["name"], org, cv2.FONT_HERSHEY_SIMPLEX, 0.6 * u, bgr(INK), max(1, int(round(1.2 * u))), cv2.LINE_AA)
+
+
 # ---------------------------------------------------------------------- heatmap
 def compute_density(x, y, weights, ref_w: int, ref_h: int, sigma_px: float, max_side: int = 1000):
     """Gaussian-smoothed weighted point density on the reference image.
@@ -135,11 +148,11 @@ def heatmap_points(mapped_gaze: pd.DataFrame | None, mapped_fixations: pd.DataFr
 
 
 def render_heatmap(reference: np.ndarray, density: np.ndarray, cfg: HeatmapConfig, title: str, subtitle: str, unit: str,
-                   long_side: int | None = None) -> np.ndarray:
+                   long_side: int | None = None, aois=None) -> np.ndarray:
     """Annotated heatmap figure (BGR)."""
     ref_h, ref_w = reference.shape[:2]
     long_side = long_side or int(np.clip(max(ref_h, ref_w), 900, 1800))
-    base, _, _ = _figure_base(reference, long_side, "gray" if cfg.background == "gray" else "soft")
+    base, sx, sy = _figure_base(reference, long_side, "gray" if cfg.background == "gray" else "soft")
     h, w = base.shape[:2]
     d = cv2.resize(density, (w, h), interpolation=cv2.INTER_LINEAR)
     vmax = float(density.max()) if density.size else 0.0
@@ -148,6 +161,7 @@ def render_heatmap(reference: np.ndarray, density: np.ndarray, cfg: HeatmapConfi
         colour = _lut(cfg.palette)[np.round(v * 255).astype(np.uint8)]
         alpha = (cfg.max_alpha * np.clip(v / 0.12, 0, 1))[..., None]  # fade in below 12 % of the maximum
         base = (base * (1 - alpha) + colour * alpha).astype(np.uint8)
+    draw_aois(base, aois, sx, sy)
     u0 = max(h, w) / 1000.0
     legend_w = int(190 * u0)
     canvas, (ox, oy), u = _compose(base, title, subtitle, legend_w)
@@ -168,7 +182,7 @@ def render_heatmap(reference: np.ndarray, density: np.ndarray, cfg: HeatmapConfi
 
 
 def make_heatmap(reference: np.ndarray, mapped_gaze: pd.DataFrame | None, mapped_fixations: pd.DataFrame | None,
-                 cfg: HeatmapConfig | None = None, weighting: str | None = None):
+                 cfg: HeatmapConfig | None = None, weighting: str | None = None, aois=None):
     """Compute and render a heatmap. Returns ``(figure_bgr, density, info)``."""
     cfg = cfg or HeatmapConfig()
     weighting = weighting or cfg.weighting
@@ -176,7 +190,7 @@ def make_heatmap(reference: np.ndarray, mapped_gaze: pd.DataFrame | None, mapped
     sigma = cfg.sigma_px if cfg.sigma_px else cfg.sigma_frac * max(ref_w, ref_h)
     x, y, wts, unit, label, amount = heatmap_points(mapped_gaze, mapped_fixations, weighting)
     density, scale = compute_density(x, y, wts, ref_w, ref_h, sigma)
-    fig = render_heatmap(reference, density, cfg, f"{label} heatmap", f"{amount}; Gaussian sigma = {sigma:.0f} px", unit)
+    fig = render_heatmap(reference, density, cfg, f"{label} heatmap", f"{amount}; Gaussian sigma = {sigma:.0f} px", unit, aois=aois)
     info = {
         "weighting": weighting, "unit": f"{unit} per reference px^2", "sigma_px": float(sigma), "palette": cfg.palette, "n_points": int(len(x)),
         "total_weight": float(np.nansum(wts)), "density_max": float(density.max()) if density.size else 0.0,
@@ -195,7 +209,7 @@ def density_to_png16(density: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------ fixations/scanpath
 def render_fixations(reference: np.ndarray, mapped_fixations: pd.DataFrame, scanpath: bool = True,
-                     long_side: int | None = None, max_labels: int = 40) -> np.ndarray:
+                     long_side: int | None = None, max_labels: int = 40, aois=None) -> np.ndarray:
     """Fixations on the reference image; circle area is proportional to duration.
 
     With ``scanpath=True`` consecutive fixations are connected in temporal order.
@@ -205,6 +219,7 @@ def render_fixations(reference: np.ndarray, mapped_fixations: pd.DataFrame, scan
     ref_h, ref_w = reference.shape[:2]
     long_side = long_side or int(np.clip(max(ref_h, ref_w), 900, 1800))
     base, sx, sy = _figure_base(reference, long_side, "soft")
+    draw_aois(base, aois, sx, sy)  # under the fixations
     h, w = base.shape[:2]
     u0 = max(h, w) / 1000.0
     f = mapped_fixations[mapped_fixations["fixation detected in reference image"].fillna(False).astype(bool)].sort_values("start timestamp [ns]")

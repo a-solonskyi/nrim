@@ -59,7 +59,7 @@ whenever AprilTag markers may be placed around the target.
 | occlusion handling | flag where texture permits | none documented (false positives noted) |
 | heatmaps | duration / count / gaze dwell, absolute units | yes |
 | scanpath | yes (static) | yes |
-| AOIs and AOI metrics | no (roadmap) | yes |
+| AOIs and AOI metrics | yes (rectangles/polygons, long-format metrics with exposure and censoring; no transition matrix) | yes |
 | manual mapping correction | no (roadmap) | yes |
 | side-by-side validation | contact sheet, video, Neon Player reference view | yes |
 | multi-recording projects / aggregation | per recording (aggregate in R) | yes |

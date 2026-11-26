@@ -20,6 +20,9 @@ for every gaze sample. Usable as a command-line tool / Python library and as a
 * Synchronises 200 Hz gaze with 30 Hz video by interpolating between the two bracketing frames.
 * Maps fixations through their own gaze samples, not through a single frame.
 * Flags gaze that probably lies on something covering the reference (`possibly occluded`).
+* **AOIs**: rectangles and polygons drawn in Neon Player (or a JSON file / grid) give per-AOI
+  hit, time to first fixation (with censoring), fixations, visits, gaze dwell and dwell relative to
+  the time the reference was observed, in long format for R (`aoi_metrics.csv`, `aoi_fixations.csv`).
 * Writes an interactive, offline `report.html` per export (heatmap and scanpath layers, time-range
   filter, play-through, coverage timeline, numbers with denominators; [screenshot](docs/images/report_html.png)).
 * Exports R-ready CSVs (all rows, status codes, original timestamps and ids), heatmaps

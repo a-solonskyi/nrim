@@ -282,6 +282,65 @@ check inside the packaged Neon Player app, *Between two events* with the warning
 not width), and how the traffic light performs on references that are flat targets (posters,
 packshots) in a real recording - no such labelled set exists yet.
 
+## 1i. AOIs and AOI statistics (development plan 1, 2026-11-26)
+
+Changes: `src/neon_rim/aoi.py` (AOI file `<image name>.aois.json`, point-in-polygon, metrics);
+`config.aoi` (`fixation_rule` position/samples, `min_sample_fraction`, `margin_px`); every run with
+AOIs writes `aoi_metrics.csv` (per AOI), `aoi_fixations.csv` (per fixation x AOI) and `aois.json`,
+draws the AOI outlines on the heatmap, fixation and scanpath PNGs, and adds an AOI layer and table
+to `report.html`; CLI `--aois`, `--aoi-grid RxC`, `--aoi-rule`, `--aoi-margin-px`. Plugin: the
+*Reference view* is now an AOI editor (rectangle, polygon, select, drag corners, rename in the table,
+colour, grid, import, delete; saved at every change) with a table of the AOI statistics of the last
+export; new help text *AOIs* (its "?" is in the Reference view). `mapping.fixation_sample_indices`
+is the one definition of a fixation's gaze samples, now shared by `map_fixations` (behaviour
+unchanged; all earlier tests pass) and the AOI metrics. Definitions: `docs/output_format.md`, "AOIs".
+
+| check | how | result |
+|---|---|---|
+| metric definitions | `test_metrics_on_handmade_data`, `test_metric_options_and_missing_fixations`: 10 fixations, 21 gaze samples, 3 AOIs (two overlapping, one never fixated), every value worked out by hand: TTFF of a fixation already in progress at the window start (0), censoring, visits ended by an off-AOI and by an unmapped fixation, overlap counted for both AOIs, partially mapped = unknown, *samples* rule, 2-px margin, no fixation data (NA), nothing mapped (shares NA, not 0) | all equal |
+| point in polygon | `test_contains_matches_opencv_and_handles_margin`: 20,000 random points, concave polygon, with and without margin, vs. OpenCV `pointPolygonTest` | identical |
+| **acceptance: metrics vs. ground truth** | `test_aoi_metrics_match_ground_truth`: synthetic e2e recording (4 s, look-away, occluder), 8 AOIs: 2 x 2 grid, an overlapping rectangle, a triangle, a corner never looked at, one reaching off the image (gaze on the wall). True values from the generator's exact positions and fixation timings, assigned with OpenCV (independent of `neon_rim.aoi`), over the observed data (mapped samples / fixations) | **all equal exactly** for all 8 AOIs: fixations, total and first fixation duration, time to first fixation (difference 0; required <= 1 sample interval = 5 ms), visits, revisits, censoring, gaze samples and dwell. The test also counts samples whose mapping error exceeds their distance to an AOI outline (the only ones that could be assigned differently): 0. Covered: AOIs with 0-4 fixations, 2 visits, 67 off-image samples in an AOI |
+| found on the way | first test layout | an AOI edge at y = 400 px lay 1 px from two fixations on the synthetic occluder (35 samples within their mapping error of the edge); moved to y = 500. The test now fails if more than 3 samples or any fixation lie within their mapping error of an AOI outline |
+| outputs | `test_aoi_outputs` | columns = data dictionary; TRUE/FALSE and empty cells for R; `aois.json` = AOIs used; `summary.json` `aois` and `config.aoi`; outlines on `scanpath.png` and `heatmap_fixation_duration.png` (not on the run without AOIs); runs without AOI file unchanged (`aois: null`) |
+| re-export into the same folder | `test_cli_aoi_grid_and_bad_aoi_file` | found in review: an export without AOIs left the previous `aoi_metrics.csv` behind (the report and the plugin would have shown it). Fixed: AOI files of an earlier export are removed first; tested |
+| report.html | `test_report_shows_aois` (headless Chrome) | AOI table = `aoi_metrics.csv` (8 AOIs x 5 numbers, within the CSV's 6 significant digits); screenshot inspected: the first table was wider than the 330-px side panel (last column cut off), headers shortened (full names as tooltips) |
+| CLI | same test | `--aoi-grid 3x3 --aoi-margin-px 4 --aoi-rule samples`: 9 AOIs, settings in `summary.json`; AOI file for another image size: exit code 2 with message; `--aois` with `--aoi-grid`: usage error |
+| R snippet | `test_r_snippet_reads_metrics_and_fits_model`: the R block of `docs/output_format.md` run with Rscript (R 4.6.1, readr, dplyr, survival, lme4) on two copies of `aoi_metrics.csv` as two recordings | reads the file, fits the Cox model and the mixed model. The copies are identical, so the fitted values are meaningless (non-convergence warning, singular fit); the test shows only that the code and the column types work |
+| AOI editor (plugin) | `test_aoi_editor`, offscreen, mouse events via QtTest | rectangle by dragging (a plain click draws nothing), polygon by clicks + double-click, Esc cancels, click selects (table row follows and vice versa), dragging a rectangle corner keeps the opposite corner, rename with unique names (empty = unchanged), colour, grid, import (file for another image size refused), delete; the file on disk checked after each step; statistics table and "edited since" note; the "?" pop-up fits without scrolling; **an AOI file that cannot be read is never overwritten** |
+| found on the way | same test | a double-click that arrives without a preceding press (as QtTest sends it) lost the last polygon corner; the double-click position is now added unless a press already added it |
+| statistics from an export | `test_aoi_statistics_from_export` | shown only if the export's `summary.json` has the same reference image (SHA-256); missing export ignored |
+| plugin export inside Neon Player | `test_headless_neon_player_jobs` step 4 (Neon Player 6.1.1, `--job` mode) with an AOI file next to the reference | `aoi_metrics.csv` with the 4 grid AOIs; the job message reports the AOI statistics |
+| look | Reference view rendered offscreen with 8 AOIs, a selected AOI, gaze marker and statistics; `report.html` in Chrome | inspected (scratch screenshots, not kept) |
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **110 passed** (4 min 22 s) |
+| full suite, project `.venv` | `pytest` | 94 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
+
+**Update 2026-11-26 (user test in Neon Player on the Mac, "almost perfect", 4 requests + 3 notes on a
+screenshot).** Changes to the AOI editor:
+
+| request | change | checked by |
+|---|---|---|
+| switch to the pointer with **V** | new **Pointer** tool (first button, active at start); V switches to it; the active tool is now highlighted blue (in Neon Player's dark theme all tool buttons looked the same) | `test_aoi_editor`: V in polygon mode -> pointer; rendered under the theme |
+| the name field is not visible when renaming | reproduced offscreen with Neon Player's theme rules (copied from its `main_window.py`): the 20-px cell padding left the editor **0 px high**, grey on dark. The name editor now fills the whole cell, dark text on white, blue border | `test_aoi_name_editor_readable_in_neon_player_theme` (fails without the fix: editor height 0) |
+| delete the selected AOI with the delete key | Delete and Backspace (the Mac "delete" key) delete the selected AOI; while a name is typed they edit the text instead | `test_aoi_editor`: Backspace deletes the selected AOI; typing "vv", Backspace, Return in the name field gives "v" and fires no shortcut |
+| drag a selected AOI with the pointer | pressing inside an AOI and dragging moves it as a whole (it stays on the image); pressing an unselected AOI selects and moves it; where AOIs overlap, the selected one is moved; a click (< 4 px) moves and saves nothing | `test_aoi_editor`: moved by (+20, +15) px; dragged against the image edge stops at x = 299.5; click without movement -> no save |
+| click the colour square to change the colour | colour square in its own table column; a click opens the colour dialog | `test_aoi_editor` (colour dialog replaced by a stub returning a colour) |
+| right-click: rename / delete / change colour | context menu on table rows: *Rename*, *Colour...*, *Delete* | `test_aoi_editor`: menu entries, Delete and Rename triggered |
+| help text | *AOIs* text updated (Pointer, V, delete key, dragging, colour square, right-click) | the "?" pop-up still fits without scrolling |
+
+Found on the way: the final mouse position of a drag was only applied by the last move event; it is
+now also applied on release.
+
+| suite | command | result |
+|---|---|---|
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **111 passed** (4 min 10 s) |
+| full suite, project `.venv` | `pytest` | 94 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
+
+Not checked: drawing with a real mouse/trackpad on the Mac (only QtTest events offscreen); the
+colour, grid and import dialogs (modal, not scripted; the functions behind them are tested); AOIs
+on a real recording (`cat_study`); the AOI layer in Safari; AOI names with non-ASCII letters in
+the PNG figures (OpenCV's font: shown as "?"; plugin, report and CSV are fine). The new help text
+*AOIs* still needs the user's review (as the texts of 4a).
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

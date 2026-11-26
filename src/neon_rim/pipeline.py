@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from . import __version__
+from .aoi import aoi_tables, resolve as resolve_aois, save_aois
 from .config import MapperConfig, config_hash
 from .localization import LOCALIZED, REJECTION_REASONS, FrameLocalizer, ReferenceModel, sift_keypoint_offset
 from .mapping import (
@@ -336,7 +337,9 @@ def _imwrite(path: Path, img: np.ndarray) -> None:
 
 def write_outputs(out_dir: Path, rec: Recording, reference_bgr: np.ndarray, reference_path: Path | None,
                   cfg: MapperConfig, table: LocalizationTable, localizer: FrameLocalizer, gaze: pd.DataFrame,
-                  fixations: pd.DataFrame | None, validation_video: bool, progress: Progress | None = None) -> dict:
+                  fixations: pd.DataFrame | None, validation_video: bool, progress: Progress | None = None,
+                  aois: list[dict] | None = None, aoi_metrics: pd.DataFrame | None = None,
+                  aoi_fixations: pd.DataFrame | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     files: dict = {}
     _write_csv(gaze, out_dir / "gaze_mapped.csv")
@@ -347,6 +350,12 @@ def write_outputs(out_dir: Path, rec: Recording, reference_bgr: np.ndarray, refe
     fl = table.to_frame(rec.recording_id)
     _write_csv(fl, out_dir / "frame_localizations.csv")
     files["frame_localizations.csv"] = len(fl)
+    for name in ("aoi_metrics.csv", "aoi_fixations.csv", "aois.json"):  # never leave AOI results of an earlier export
+        (out_dir / name).unlink(missing_ok=True)
+    for name, df in (("aoi_metrics.csv", aoi_metrics), ("aoi_fixations.csv", aoi_fixations)):
+        if df is not None:
+            _write_csv(df, out_dir / name)
+            files[name] = len(df)
     _write_csv(data_dictionary(), out_dir / "data_dictionary.csv")
     ext = reference_path.suffix.lower() if reference_path and reference_path.suffix.lower() in (".png", ".jpg", ".jpeg") else ".png"
     if reference_path and reference_path.suffix.lower() == ext:
@@ -362,7 +371,7 @@ def write_outputs(out_dir: Path, rec: Recording, reference_bgr: np.ndarray, refe
         if weighting != "gaze" and fix_ok is None:
             continue
         try:
-            fig, density, info = make_heatmap(reference_bgr, gaze, fix_ok, cfg.heatmap, weighting)
+            fig, density, info = make_heatmap(reference_bgr, gaze, fix_ok, cfg.heatmap, weighting, aois=aois)
         except ValueError as exc:
             heatmaps[weighting] = {"skipped": str(exc)}
             continue
@@ -371,8 +380,8 @@ def write_outputs(out_dir: Path, rec: Recording, reference_bgr: np.ndarray, refe
         _imwrite(out_dir / f"heatmap_{weighting}_density16.png", density_to_png16(density))
         heatmaps[weighting] = info | {"files": [f"heatmap_{weighting}.png", f"heatmap_{weighting}_density.npy", f"heatmap_{weighting}_density16.png"]}
     if fix_ok is not None:
-        _imwrite(out_dir / "fixations.png", render_fixations(reference_bgr, fix_ok, scanpath=False))
-        _imwrite(out_dir / "scanpath.png", render_fixations(reference_bgr, fix_ok, scanpath=True))
+        _imwrite(out_dir / "fixations.png", render_fixations(reference_bgr, fix_ok, scanpath=False, aois=aois))
+        _imwrite(out_dir / "scanpath.png", render_fixations(reference_bgr, fix_ok, scanpath=True, aois=aois))
         files["fixations.png"] = files["scanpath.png"] = int(len(fix_ok))
     vprog = (lambda k, n: progress("rendering validation views", k / n)) if progress else None
     val = write_validation_outputs(rec, reference_bgr, localizer, table, gaze, out_dir, video=validation_video, progress=vprog)
@@ -402,7 +411,7 @@ def mapping_config_for_step(cfg: MapperConfig, frame_step: int, frame_timestamps
     need = frame_step * dt_ms + 10.0
     if cfg.mapping.max_frame_offset_ms >= need:
         return cfg
-    return MapperConfig(cfg.localizer, replace(cfg.mapping, max_frame_offset_ms=round(need, 1)), cfg.heatmap)
+    return replace(cfg, mapping=replace(cfg.mapping, max_frame_offset_ms=round(need, 1)))
 
 
 def check_output_location(out_dir: Path, recording_dir: Path) -> None:
@@ -418,11 +427,13 @@ def run(
     validation_video: bool = True, cache_dir: str | Path | None = "auto", workers: int | None = None,
     missing_calibration: str = "error", allow_frame_count_mismatch: bool = False,
     progress: Progress | None = None, should_cancel: Callable[[], bool] | None = None,
-    on_status: Callable[[dict], None] | None = None, frame_step: int = 1,
+    on_status: Callable[[dict], None] | None = None, frame_step: int = 1, aois: str | Path | list | None = "auto",
 ) -> RunResult:
     """Map a recording onto a reference image and write all outputs to ``out_dir``.
 
     ``cache_dir='auto'`` caches localizations in ``<out_dir>/.cache``; ``None`` disables caching.
+    ``aois='auto'`` uses the reference image's AOI file (``<image name>.aois.json``) if it exists;
+    or give an AOI file, a list of AOIs (e.g. ``aoi.grid_aois``), or ``None`` for no AOI statistics.
     """
     t_start = time.perf_counter()
     cfg = cfg or MapperConfig()
@@ -437,6 +448,7 @@ def run(
             f"reference image has only {ref_model.n_features} SIFT features; it lacks the texture needed for "
             "feature-based localization (use a higher-resolution or more detailed image)"
         )
+    aoi_list, aoi_info = resolve_aois(aois, reference_path, ref_model.width, ref_model.height, ref_model.sha256)
     window = window or resolve_window(rec, start_event=start_event, end_event=end_event)
     margin = int(cfg.mapping.max_frame_offset_ms * 1e6)
     frame_range = frame_range_for_window(rec.frame_timestamps_ns, window, margin)
@@ -451,17 +463,29 @@ def run(
     gaze = map_gaze(rec.gaze, table, rec.camera, cfg.mapping, rec.recording_id, window)
     fix_in = fixation_table(rec.gaze, rec.fixations)
     fixations = map_fixations(fix_in, gaze, table, rec.camera, cfg.mapping, rec.recording_id, window)
+    aoi_metrics = aoi_fix = None
+    if aoi_info is not None:
+        lo = int(min(rec.frame_timestamps_ns[0], rec.gaze[TS].min()))
+        hi = int(max(rec.frame_timestamps_ns[-1], rec.gaze[TS].max()))
+        span = (max(lo, window[0]), min(hi, window[1])) if window else (lo, hi)
+        aoi_info.update(count=len(aoi_list), names=[a["name"] for a in aoi_list], window_ns=list(span))
+        if aoi_list:
+            aoi_metrics, aoi_fix = aoi_tables(gaze, fixations, aoi_list, cfg.aoi, span, rec.recording_id)
     if progress:
         progress("writing outputs", 0.0)
     t_out = time.perf_counter()
-    outputs = write_outputs(out_dir, rec, ref_model.image, reference_path, cfg, table, localizer, gaze, fixations, validation_video, progress)
+    outputs = write_outputs(out_dir, rec, ref_model.image, reference_path, cfg, table, localizer, gaze, fixations, validation_video, progress,
+                            aoi_list, aoi_metrics, aoi_fix)
+    if aoi_list:  # the AOIs used, kept with the results
+        save_aois(out_dir / "aois.json", aoi_list, ref_model.width, ref_model.height, ref_model.sha256, reference_path.name)
     summary = build_summary(rec, ref_model, reference_path, cfg, table, frame_range, window, gaze, fixations, cache_info, {
         "frame_step": int(frame_step),
+        "aois": aoi_info,
         "outputs": outputs,
         "timing_seconds": {"total": round(time.perf_counter() - t_start, 2), "outputs": round(time.perf_counter() - t_out, 2)},
     })
     summary["outputs"]["report"] = write_report(out_dir, ref_model.image, gaze, fixations, table.to_frame(rec.recording_id),
-                                                frame_range, summary, cfg.heatmap)
+                                                frame_range, summary, cfg.heatmap, aoi_list, aoi_metrics)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
     rec.close()
     if progress:

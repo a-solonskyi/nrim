@@ -377,6 +377,27 @@ def fixation_table(gaze: pd.DataFrame, fixations: pd.DataFrame | None) -> pd.Dat
     return None
 
 
+def fixation_sample_indices(fixations: pd.DataFrame, gaze: pd.DataFrame) -> list[np.ndarray]:
+    """Row positions in ``gaze`` of each fixation's samples: same ``fixation id`` or, failing that,
+    timestamp within [start, end] (``gaze`` sorted by time)."""
+    ts = gaze[TS].to_numpy()
+    by_id = None
+    if "fixation id" in gaze.columns and gaze["fixation id"].notna().any():
+        fid_col = gaze["fixation id"].to_numpy(dtype=float, na_value=np.nan)
+        order = np.argsort(fid_col, kind="stable")
+        by_id = (order, fid_col[order])
+    out = []
+    for fid, t0, t1 in zip(fixations["fixation id"], fixations["start timestamp [ns]"], fixations["end timestamp [ns]"]):
+        sel = np.zeros(0, dtype=np.int64)
+        if by_id is not None:
+            order, sorted_ids = by_id
+            sel = order[np.searchsorted(sorted_ids, fid, "left"):np.searchsorted(sorted_ids, fid, "right")]
+        if len(sel) == 0:
+            sel = np.arange(np.searchsorted(ts, int(t0), "left"), np.searchsorted(ts, int(t1), "right"))
+        out.append(sel)
+    return out
+
+
 def map_fixations(
     fixations: pd.DataFrame | None, mapped_gaze: pd.DataFrame, table: LocalizationTable, camera: CameraModel,
     cfg: MappingConfig | None = None, recording_id: str = "", window: tuple[int, int] | None = None,
@@ -397,34 +418,19 @@ def map_fixations(
         return None
     cfg = cfg or MappingConfig()
     W, Hh = table.ref_width, table.ref_height
-    ts = mapped_gaze[TS].to_numpy()
     gx = mapped_gaze["gaze position in reference image x [px]"].to_numpy()
     gy = mapped_gaze["gaze position in reference image y [px]"].to_numpy()
     gstat = mapped_gaze["mapping status"].to_numpy()
     gsim = mapped_gaze["local image similarity"].to_numpy()
-    by_id = None
-    if "fixation id" in mapped_gaze.columns and mapped_gaze["fixation id"].notna().any():
-        fid_col = mapped_gaze["fixation id"].to_numpy(dtype=float, na_value=np.nan)
-        order = np.argsort(fid_col, kind="stable")
-        sorted_ids = fid_col[order]
-        by_id = (order, sorted_ids)
 
     if window is not None:  # fixations that overlap the analysis window
         keep = (fixations["end timestamp [ns]"] >= window[0]) & (fixations["start timestamp [ns]"] <= window[1])
         fixations = fixations[keep]
     rows = []
-    for f in fixations.itertuples(index=False):
+    for f, sel in zip(fixations.itertuples(index=False), fixation_sample_indices(fixations, mapped_gaze)):
         rec = dict(zip(fixations.columns, f))
         fid = int(rec["fixation id"])
         t0, t1 = int(rec["start timestamp [ns]"]), int(rec["end timestamp [ns]"])
-        sel = np.zeros(0, dtype=np.int64)
-        if by_id is not None:
-            order, sorted_ids = by_id
-            a, b = np.searchsorted(sorted_ids, fid, "left"), np.searchsorted(sorted_ids, fid, "right")
-            sel = order[a:b]
-        if len(sel) == 0:
-            a, b = np.searchsorted(ts, t0, "left"), np.searchsorted(ts, t1, "right")
-            sel = np.arange(a, b)
         n = len(sel)
         row = {
             "recording id": rec.get("recording id", recording_id),

@@ -125,6 +125,28 @@ recording length; pooling across participants must be done explicitly (e.g. by a
 `*_density.npy` arrays with the weighting your design requires). A heatmap reflects where
 mapped data exist: unmapped time is absent, not zero attention.
 
+## 6b. AOI statistics
+
+AOIs are polygons in reference-image pixels (`<image name>.aois.json`; format, rules and every
+column in `output_format.md`, section "AOIs"). A fixation belongs to an AOI if its mapped position
+lies inside or on the outline (alternative: >= 50 % of its mapped gaze samples; optional margin);
+a point inside several overlapping AOIs counts for each of them. Methodological choices, all in the
+direction of not inventing data:
+
+* Only **observed** data count: mapped gaze samples and fully mapped fixations. `exposure` = time with
+  mapped gaze is reported in every row, and `dwell share of exposure` (dwell / exposure) is the
+  measure that stays comparable when localization coverage differs between recordings.
+* Time to first fixation is measured from the start of the analysis window; AOIs never fixated are
+  **right-censored** at the window end (flag `ttff censored`), for survival models instead of an
+  arbitrary fill value.
+* A visit is a run of consecutive fixations in the AOI; a fixation that could not be mapped ends a
+  visit (unknown is not treated as "still inside"), so revisits are an upper bound when localization
+  drops out.
+
+Checked against ground truth on a synthetic recording (`testing.md` 1i): all fixation-based
+metrics equal the true values exactly; gaze dwell exactly as well (no sample's mapping error exceeded
+its distance to an AOI outline).
+
 ## 7. Limitations
 
 * **Real-world example of the main limitation [measured, real Neon recording].** A freestanding

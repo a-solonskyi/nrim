@@ -148,6 +148,15 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   truth (TTFF, dwell, counts) - computed metrics match within one gaze sample interval; R snippet
   in the docs reading the file and fitting an example model.
 * Size: M. Model: Opus 5.5, high.
+* **Done 2026-11-26** (`docs/testing.md` 1i): `src/neon_rim/aoi.py`, AOI editor + statistics table in
+  the *Reference view*, `aoi_metrics.csv` / `aoi_fixations.csv` / `aois.json`, AOI outlines on the PNG
+  figures and in `report.html` (layer + table), CLI `--aois`, `--aoi-grid`, `--aoi-rule`, `--aoi-margin-px`.
+  Acceptance met: on the synthetic recording all metrics of 8 AOIs equal the ground truth exactly
+  (tolerance was one gaze sample interval); the R snippet (`docs/output_format.md`) is run by a test.
+  Deviations: the optional transition matrix is not implemented; the plugin's AOI table shows the
+  statistics of the last *Export* (not live); rule and margin are set via CLI/config file, not in the
+  plugin panel; a fixation that is not mapped ends a visit (unknown is not "still inside"); AOI names
+  in the PNG figures are ASCII only (OpenCV font; plugin, report and CSVs show any name).
 
 ---
 

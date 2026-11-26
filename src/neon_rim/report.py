@@ -27,6 +27,7 @@ TEMPLATE = Path(__file__).with_name("report_template.html")
 SIZE_TARGET = 15e6  # bytes (development plan 4c)
 MAX_IMAGE_SIDE = 2000  # embedded reference image (display only; coordinates stay in original reference px)
 LINKED_FILES = ("gaze_mapped.csv", "fixations_mapped.csv", "frame_localizations.csv", "summary.json", "data_dictionary.csv",
+                "aoi_metrics.csv", "aoi_fixations.csv", "aois.json",
                 "heatmap_fixation_duration.png", "heatmap_fixation_count.png", "heatmap_gaze.png", "scanpath.png",
                 "validation_frames.png", "validation.mp4")
 
@@ -50,7 +51,8 @@ def gaze_dt_ms(gaze: pd.DataFrame) -> float:
 
 
 def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.DataFrame | None, frames: pd.DataFrame,
-                frame_range: tuple[int, int], summary: dict, heatmap: HeatmapConfig, out_dir: Path) -> dict:
+                frame_range: tuple[int, int], summary: dict, heatmap: HeatmapConfig, out_dir: Path,
+                aois: list[dict] | None = None, aoi_metrics: pd.DataFrame | None = None) -> dict:
     """Everything the page needs. Times are integer ms relative to ``t0_ns`` (first frame of the window)."""
     a, b = frame_range
     fr = frames.iloc[a:b]
@@ -92,6 +94,17 @@ def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.Dat
             "sigma_px": float(heatmap.sigma_px if heatmap.sigma_px else heatmap.sigma_frac * max(w, h)),
             "palettes": {p: ["#%02x%02x%02x" % tuple(int(c) for c in bgr[::-1]) for bgr in _lut(p)] for p in HEATMAP_PALETTES},
         },
+        "aois": [{k: a[k] for k in ("name", "color", "points")} for a in aois] if aois else None,
+        # whole analysis window (aoi_metrics.csv); the page's time-range filter does not apply to it
+        "aoi_metrics": None if aoi_metrics is None else {
+            "aoi": aoi_metrics["aoi"].tolist(),
+            "fixations": _col(aoi_metrics["fixations"].astype("float64")),
+            "ttff_ms": _col(aoi_metrics["time to first fixation [ms]"]),
+            "fix_ms": _col(aoi_metrics["total fixation duration [ms]"]),
+            "dwell_ms": _col(aoi_metrics["gaze dwell [ms]"]),
+            "share_exposure": _col(aoi_metrics["dwell share of exposure"]),
+            "exposure_ms": _col(aoi_metrics["exposure [ms]"].iloc[:1])[0] if len(aoi_metrics) else None,
+        },
         "files": [f for f in LINKED_FILES if (out_dir / f).exists() or f == "summary.json"],  # summary.json is written after the report
     }
     if fixations is not None and len(fixations):
@@ -111,9 +124,10 @@ def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.Dat
 
 
 def write_report(out_dir: Path, reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.DataFrame | None,
-                 frames: pd.DataFrame, frame_range: tuple[int, int], summary: dict, heatmap: HeatmapConfig) -> dict:
+                 frames: pd.DataFrame, frame_range: tuple[int, int], summary: dict, heatmap: HeatmapConfig,
+                 aois: list[dict] | None = None, aoi_metrics: pd.DataFrame | None = None) -> dict:
     """Write ``out_dir/report.html``; returns its entry for ``summary.json``."""
-    data = report_data(reference_bgr, gaze, fixations, frames, frame_range, summary, heatmap, out_dir)
+    data = report_data(reference_bgr, gaze, fixations, frames, frame_range, summary, heatmap, out_dir, aois, aoi_metrics)
     payload = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")  # cannot close the <script>
     html = TEMPLATE.read_text(encoding="utf-8").replace("/*__DATA__*/null", payload, 1)
     path = out_dir / "report.html"

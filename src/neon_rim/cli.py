@@ -30,7 +30,7 @@ def _build_config(args) -> MapperConfig:
     cfg = MapperConfig()
     if args.config:
         cfg = MapperConfig.from_dict(json.loads(Path(args.config).read_text()))
-    loc, mp, hm = cfg.localizer, cfg.mapping, cfg.heatmap
+    loc, mp, hm, ao = cfg.localizer, cfg.mapping, cfg.heatmap, cfg.aoi
     if args.scene_scale is not None:
         loc = replace(loc, scene_scale=args.scene_scale)
     if args.sync:
@@ -39,7 +39,11 @@ def _build_config(args) -> MapperConfig:
         hm = replace(hm, sigma_px=args.heatmap_sigma_px)
     if args.heatmap_palette:
         hm = replace(hm, palette=args.heatmap_palette)
-    return MapperConfig(loc, mp, hm)
+    if args.aoi_rule:
+        ao = replace(ao, fixation_rule=args.aoi_rule)
+    if args.aoi_margin_px is not None:
+        ao = replace(ao, margin_px=args.aoi_margin_px)
+    return MapperConfig(loc, mp, hm, ao)
 
 
 def cmd_map(args) -> int:
@@ -49,12 +53,23 @@ def cmd_map(args) -> int:
     window = None
     if args.start_ns is not None or args.end_ns is not None:
         window = (args.start_ns if args.start_ns is not None else -(2**62), args.end_ns if args.end_ns is not None else 2**62)
+    aois = args.aois or "auto"
+    if args.aoi_grid:
+        import cv2  # noqa: PLC0415
+
+        from .aoi import grid_aois, parse_grid  # noqa: PLC0415
+
+        rows, cols = parse_grid(args.aoi_grid)
+        img = cv2.imread(args.reference, cv2.IMREAD_UNCHANGED)
+        if img is None:
+            raise ValueError(f"cannot read the reference image {args.reference}")
+        aois = grid_aois(img.shape[1], img.shape[0], rows, cols)
     res = run(
         args.recording, args.reference, args.output, cfg, window=window, start_event=args.start_event,
         end_event=args.end_event, validation_video=not args.no_video, cache_dir=None if args.no_cache else "auto",
         workers=args.workers, missing_calibration=args.missing_calibration,
         allow_frame_count_mismatch=args.allow_frame_count_mismatch, progress=None if args.quiet else _progress_printer(),
-        frame_step=args.frame_step,
+        frame_step=args.frame_step, aois=aois,
     )
     s = res.summary
     loc, gz = s["localization"], s["gaze"]
@@ -65,6 +80,8 @@ def cmd_map(args) -> int:
     if s.get("fixations"):
         f = s["fixations"]
         print(f"fixations mapped: {f['mapped']} / {f['fixations_in_window']}, inside reference image: {f['mapped_inside_reference']}")
+    if s.get("aois"):
+        print(f"AOIs: {s['aois']['count']} from {s['aois']['source']} -> aoi_metrics.csv, aoi_fixations.csv")
     for w in s["recording"]["warnings"]:
         print(f"WARNING: {w}")
     print(f"outputs: {res.out_dir}  (check validation_frames.png / validation.mp4 before using the data)")
@@ -174,6 +191,12 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--heatmap-sigma-px", type=float, help="heatmap Gaussian sigma in reference px")
     m.add_argument("--heatmap-palette", choices=HEATMAP_PALETTES,
                    help="heatmap colours (default blue; all colour-blind safe; rainbow/jet deliberately not offered)")
+    ag = m.add_mutually_exclusive_group()
+    ag.add_argument("--aois", help="AOI file (default: <reference image name>.aois.json next to the image, if it exists)")
+    ag.add_argument("--aoi-grid", metavar="RxC", help="use a grid of rows x columns AOIs instead of an AOI file, e.g. 3x3")
+    m.add_argument("--aoi-rule", choices=["position", "samples"],
+                   help="fixation in an AOI: its mapped position inside (default), or >= 50 %% of its mapped gaze samples")
+    m.add_argument("--aoi-margin-px", type=float, help="enlarge every AOI by this many reference px (default 0)")
     m.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
     m.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error",
                    help="behaviour when the recording has no scene-camera calibration (default: error)")

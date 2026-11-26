@@ -113,6 +113,50 @@ _add("frame_localizations.csv", [
 ])
 
 
+_add("aoi_metrics.csv", [
+    ("recording id", "string", "", "recording identifier"),
+    ("aoi", "string", "", "AOI name (unique per AOI file)"),
+    ("window start [ns]", "integer (int64)", "ns, UTC epoch",
+     "start of the analysis window, clipped to the data (whole recording: first gaze sample or scene frame, whichever is earlier)"),
+    ("window duration [ms]", "double", "ms", "length of the analysis window, clipped to the data; censoring time for 'time to first fixation'"),
+    ("exposure [ms]", "double", "ms",
+     "mapped gaze samples in the window x gaze sample interval: time during which the reference was localized and the gaze "
+     "could be mapped (on or off the image); everything else is unknown. Same value in every row of a recording"),
+    ("aoi hit", "logical (NA without fixation data)", "", "TRUE if at least one fixation was in the AOI"),
+    ("time to first fixation [ms]", "double", "ms",
+     "start of the first fixation in the AOI minus 'window start [ns]' (0 if that fixation was already in progress at the "
+     "window start); empty if the AOI was never fixated (then 'ttff censored' is TRUE)"),
+    ("ttff censored", "logical (NA without fixation data)", "",
+     "TRUE if no fixation was in the AOI: time to first fixation is right-censored at 'window duration [ms]'"),
+    ("first fixation duration [ms]", "double", "ms", "duration of that first fixation; empty if none"),
+    ("fixations", "integer", "", "fixations in the AOI"),
+    ("total fixation duration [ms]", "double", "ms", "sum of their durations (unchanged from the fixation detector)"),
+    ("visits", "integer", "",
+     "runs of consecutive fixations (in time order) in the AOI; any other fixation - in no or another AOI, off the image, or "
+     "not mapped (unknown) - ends a visit"),
+    ("revisits", "integer", "", "visits - 1 (0 if fewer than 2 visits)"),
+    ("gaze samples", "integer", "", "mapped gaze samples in the AOI (all samples, also during saccades)"),
+    ("gaze dwell [ms]", "double", "ms", "gaze samples x gaze sample interval (median interval, as the gaze heatmap)"),
+    ("dwell share of reference", "double", "0-1",
+     "gaze samples / mapped gaze samples inside the reference image; overlapping AOIs can sum to more than 1"),
+    ("dwell share of exposure", "double", "0-1", "gaze samples / mapped gaze samples = gaze dwell / exposure"),
+])
+
+_add("aoi_fixations.csv", [
+    ("recording id", "string", "", "recording identifier"),
+    ("fixation id", "integer", "", "as in fixations_mapped.csv"),
+    ("start timestamp [ns]", "integer (int64)", "ns, UTC epoch", "unchanged"),
+    ("duration [ms]", "double", "ms", "unchanged"),
+    ("mapping status", "string", "", "as in fixations_mapped.csv; only 'mapped' fixations are assigned"),
+    ("aoi", "string", "", "AOI name; one row per fixation and AOI"),
+    ("in aoi", "logical (NA if not mapped)", "",
+     "assignment by the configured rule (aoi.fixation_rule): 'position' (default) = mapped fixation position inside the AOI; "
+     "'samples' = at least aoi.min_sample_fraction (0.5) of its mapped gaze samples inside (position if it has none); "
+     "empty if the fixation is not 'mapped' (unknown)"),
+    ("aoi sample fraction", "double", "0-1", "share of the fixation's mapped gaze samples inside the AOI; empty if it has none"),
+])
+
+
 def data_dictionary() -> pd.DataFrame:
     return pd.DataFrame(_D, columns=["file", "column", "type", "unit", "description"])
 

@@ -132,15 +132,33 @@ show more of the image. Areas below 12 % of the maximum fade out. Display only.
 How the reference image is shown under the heatmap: **Grey** (default) = light, low-contrast
 greyscale so the colours stand out; **Colour** = light, faded colour image. Display only.
 
+## AOIs (areas of interest)
+
+Drawn in the *Reference view* window and saved at once next to the reference image as
+`<image name>.aois.json`; every *Export* (and `neon-rim map`) uses them.
+
+* **Pointer** (key **V**): click an AOI to select it, drag it to move it, drag a corner to reshape
+  it. **Delete** (or the delete key) removes the selected AOI.
+* **Rectangle**: drag on the image. **Polygon**: click the corners; double-click, Enter or a click
+  on the first corner closes it, Esc cancels.
+* Table: click the colour square to change the colour, double-click a name to rename it, or
+  right-click a row for *Rename*, *Colour...*, *Delete*. **Grid...** adds rows x columns of equal
+  cells; **Import...** adds the AOIs of another AOI file (for an image of the same size).
+* A fixation is in an AOI if its mapped position lies inside or on the outline; overlapping AOIs
+  all count it. Only mapped data are counted: unmapped time is unknown, not "not looking".
+* Table numbers (last *Export*, export window): fixations, time to the first fixation, total fixation
+  time, gaze dwell, and dwell as % of *exposure* (time with mapped gaze). All metrics:
+  `aoi_metrics.csv`; per fixation: `aoi_fixations.csv` (see `docs/output_format.md`).
+
 ## Buttons
 
 * **Locate**: finds the reference image in the part chosen under *Analyse* (background job).
   Progress shows on the scene video; a message reports the result. Results are saved every 20 s.
 * **Stop**: stops the running job. Work done so far is kept; *Locate* continues from there.
 * **Reference view**: opens a window with the reference image and the mapped gaze of the current
-  frame (follows playback).
+  frame (follows playback). AOIs are drawn there; its table shows the AOI statistics of the last *Export*.
 * **Export** (or Neon Player's *Export all*): writes mapped gaze and fixation CSVs, heatmaps,
-  scanpath and validation images for the **export window** to `<folder>/reference_image_mapper`.
+  scanpath, validation images and AOI statistics for the **export window** to `<folder>/reference_image_mapper`.
   Frames not yet localized are localized first. The gaze offset of the Gaze Data plugin is applied.
 * **Help** (plugin header): all of these explanations in one window.
 

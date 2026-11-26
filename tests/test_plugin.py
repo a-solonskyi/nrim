@@ -157,7 +157,7 @@ def test_help_buttons_explain_every_control(plugin_module):
          lambda: (form.activateWindow(), QApplication.processEvents())][len(keys) % 3]()
         assert not pop.isVisible(), name
         keys.add("buttons" if name == "job_controls" else name)
-    assert keys == set(mod.HELP)  # every text is used, every control has one
+    assert keys | {"aois"} == set(mod.HELP)  # every text is used, every control has one ("aois": Reference view, test_aoi_editor)
     assert p.header_action.name == "Help"
     p.header_action.callback()
     whole = mod.HelpWindow.instance.toPlainText()
@@ -274,7 +274,197 @@ def test_reference_view_renders(plugin_module):
 
     v = plugin_module.ReferenceView(make_reference_image(1, 300, 400))
     v.update_view(np.array([[150.0, 200.0]]), "frame 3: localized")
-    assert not v._label.pixmap().isNull()
+    assert not v.canvas.grab().isNull() and v._status.text() == "frame 3: localized"
+
+
+def test_aoi_editor(plugin_module, tmp_path, monkeypatch):
+    """Plan item 1: draw rectangles and polygons with the mouse, pointer (key V): select, move, reshape; rename, recolour
+    (colour square, right-click menu), grid, import, delete (button, key, menu); every change is saved next to the image;
+    statistics table; an unreadable AOI file is never overwritten."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractItemView, QApplication, QLineEdit, QToolButton
+
+    from neon_rim.aoi import load_aois, rectangle, save_aois
+    from neon_rim.synthetic import make_reference_image
+
+    mod = plugin_module
+    img = make_reference_image(1, 300, 400)
+    f = tmp_path / "poster.aois.json"
+    v = mod.ReferenceView(img, f, "abc", "poster.png")
+    v.show()
+    v.activateWindow()  # window shortcuts (V, delete) need the active window
+    QApplication.processEvents()
+    c = v.canvas
+    at = lambda x, y: c.to_widget(x, y).toPoint()  # noqa: E731 - reference px -> widget px
+    tol = 1.5 / c._fit()[0]  # one widget pixel, in reference px
+    saved = lambda: load_aois(f, 300, 400)[0]  # noqa: E731
+    left = Qt.MouseButton.LeftButton
+
+    assert v.mode_buttons[""].isChecked() and c.mode == ""  # starts with the pointer
+    v.mode_buttons["rectangle"].click()  # drag a rectangle
+    QTest.mousePress(c, left, pos=at(20, 30))
+    QTest.mouseMove(c, at(80, 90))
+    QTest.mouseRelease(c, left, pos=at(120, 130))
+    assert [a["name"] for a in saved()] == ["AOI 1"] and saved()[0]["shape"] == "rectangle"
+    assert np.allclose(saved()[0]["points"], [[20, 30], [120, 30], [120, 130], [20, 130]], atol=tol)
+    QTest.mouseClick(c, left, pos=at(50, 50))  # a click (no drag) draws nothing
+    assert len(v.aois) == 1
+
+    v.mode_buttons["polygon"].click()  # polygon: clicks, closed by a double-click
+    assert c.mode == "polygon" and not v.mode_buttons["rectangle"].isChecked()
+    for x, y in ((200, 50), (280, 60), (260, 200)):
+        QTest.mouseClick(c, left, pos=at(x, y))
+    QTest.mouseDClick(c, left, pos=at(190, 180))
+    poly = saved()[1]
+    assert poly["name"] == "AOI 2" and poly["shape"] == "polygon" and np.allclose(poly["points"], [[200, 50], [280, 60], [260, 200], [190, 180]], atol=tol)
+    for x, y in ((10, 300), (60, 300)):  # Esc cancels a polygon being drawn
+        QTest.mouseClick(c, left, pos=at(x, y))
+    QTest.keyClick(c, Qt.Key.Key_Escape)
+    assert c.draft == [] and len(v.aois) == 2
+
+    v.mode_buttons["polygon"].click()
+    QTest.keyClick(c, Qt.Key.Key_V)  # V: back to the pointer
+    assert c.mode == "" and v.mode_buttons[""].isChecked() and not v.mode_buttons["polygon"].isChecked()
+    QTest.mouseClick(c, left, pos=at(60, 60))
+    assert c.selected == 0 and v.table.selectedIndexes()[0].row() == 0
+    QTest.mousePress(c, left, pos=at(120, 130))  # drag a corner of the selected rectangle; the opposite one stays
+    QTest.mouseMove(c, at(150, 170))
+    QTest.mouseRelease(c, left, pos=at(150, 170))
+    assert np.allclose(saved()[0]["points"], [[20, 30], [150, 30], [150, 170], [20, 170]], atol=tol)
+    QTest.mousePress(c, left, pos=at(60, 60))  # drag the AOI itself: moved as a whole
+    QTest.mouseMove(c, at(70, 65))
+    QTest.mouseRelease(c, left, pos=at(80, 75))
+    assert np.allclose(saved()[0]["points"], [[40, 45], [170, 45], [170, 185], [40, 185]], atol=2 * tol)
+    QTest.mousePress(c, left, pos=at(250, 100))  # drag an unselected AOI: selects and moves it; never off the image
+    QTest.mouseMove(c, at(400, 100))
+    QTest.mouseRelease(c, left, pos=at(400, 100))
+    assert c.selected == 1 and max(x for x, _ in saved()[1]["points"]) == pytest.approx(299.5, abs=tol)
+    edits = []
+    c.edited.connect(lambda: edits.append(1))
+    QTest.mouseClick(c, left, pos=at(60, 60))  # a click selects; it does not move or save anything
+    assert c.selected == 0 and not edits
+    poly = saved()[1]
+
+    v.table.item(0, 1).setText("logo")  # rename in the table; names stay unique; empty = unchanged
+    v.table.item(1, 1).setText("logo")
+    v.table.item(1, 1).setText("  ")
+    v.set_color(0, "#123456")
+    assert [(a["name"], a["color"]) for a in saved()][:2] == [("logo", "#123456"), ("logo (2)", poly["color"])]
+    v.add_grid(2, 2)
+    other = tmp_path / "other.aois.json"
+    save_aois(other, [rectangle("logo", 1, 1, 9, 9)], 300, 400)
+    assert v.import_file(other) == 1
+    save_aois(other, [rectangle("x", 1, 1, 9, 9)], 600, 400)
+    with pytest.raises(ValueError, match="600 x 400"):
+        v.import_file(other)
+    assert [a["name"] for a in saved()] == ["logo", "logo (2)", "r1c1", "r1c2", "r2c1", "r2c2", "logo (3)"]
+    v.table.selectRow(2)
+    assert c.selected == 2
+    v.delete_selected()  # Delete button
+    assert [a["name"] for a in saved()] == ["logo", "logo (2)", "r1c2", "r2c1", "r2c2", "logo (3)"] and c.selected == -1
+    QTest.mouseClick(c, left, pos=at(260, 300))  # r2c2: select on the image, delete with the (Mac) delete key
+    QTest.keyClick(c, Qt.Key.Key_Backspace)
+    assert [a["name"] for a in saved()] == ["logo", "logo (2)", "r1c2", "r2c1", "logo (3)"]
+
+    # table: click the colour square -> colour dialog; right-click menu: rename / colour / delete
+    monkeypatch.setattr(mod.QColorDialog, "getColor", lambda *a, **k: QColor("#abcdef"))
+    QTest.mouseClick(v.table.viewport(), left, pos=v.table.visualItemRect(v.table.item(1, 0)).center())
+    assert c.selected == 1 and saved()[1]["color"] == "#abcdef"
+    menu = v.row_menu(3)
+    assert [a.text() for a in menu.actions()] == ["Rename", "Colour...", "Delete"] and c.selected == 3
+    menu.actions()[2].trigger()
+    assert [a["name"] for a in saved()] == ["logo", "logo (2)", "r1c2", "logo (3)"]
+    v.set_mode("rectangle")
+    v.row_menu(2).actions()[0].trigger()  # Rename opens the name editor; typing (also V / delete key) edits the text
+    QApplication.processEvents()
+    ed = [e for e in v.table.findChildren(QLineEdit) if e.isVisible()][0]
+    assert v.table.state() == QAbstractItemView.State.EditingState and ed.height() >= v.table.rowHeight(2) - 2
+    QTest.keyClicks(ed, "vv")
+    QTest.keyClick(ed, Qt.Key.Key_Backspace)
+    QTest.keyClick(ed, Qt.Key.Key_Return)
+    QApplication.processEvents()  # Qt commits the edit in a queued call
+    assert [a["name"] for a in saved()] == ["logo", "logo (2)", "v", "logo (3)"] and c.mode == "rectangle"  # no shortcut fired
+    v.set_mode("")
+    pix = c.grab().toImage()
+    assert any(pix.pixelColor(x, y).name() == "#123456" for x in range(pix.width()) for y in range(0, pix.height(), 2))
+
+    # statistics of an export, matched by name; editing afterwards says the numbers are outdated
+    v.set_stats(pd.DataFrame({"aoi": ["logo"], "fixations": [3], "time to first fixation [ms]": [1250.0],
+                              "total fixation duration [ms]": [900.0], "gaze dwell [ms]": [1000.0], "dwell share of exposure": [0.25]}), "Export X.")
+    assert [v.table.item(0, k).text() for k in range(2, 7)] == ["3", "1.25", "0.90", "1.00", "25.0"]
+    assert v.table.item(1, 2).text() == "-" and "Export X." in v._note.text() and "edited since" not in v._note.text()
+    v.set_color(1, "#00ff00")
+    assert "edited since" in v._note.text()
+
+    # the "?" explains the AOI tools in a pop-up that fits without scrolling
+    q = [b for b in v.findChildren(QToolButton) if b.text() == "?"]
+    q[0].click()
+    pop = mod.HelpPopup.instance
+    assert len(q) == 1 and pop.toPlainText().startswith(mod.HELP["aois"][0]) and not pop.verticalScrollBar().isVisible()
+    pop.close()
+
+    # an AOI file that cannot be read is never overwritten
+    broken = tmp_path / "broken.aois.json"
+    broken.write_text('{"format": "neon-rim AOIs", "aois": [{"name": "a"}]}')
+    before = broken.read_bytes()
+    v2 = mod.ReferenceView(img, broken)
+    v2.add_grid(1, 2)
+    assert broken.read_bytes() == before and "not read" in v2._note.text() and len(v2.aois) == 2
+    v.close()
+    v2.close()
+
+
+def test_aoi_name_editor_readable_in_neon_player_theme(plugin_module):
+    """User report: renaming showed no visible field in Neon Player. Its theme (rules copied from Neon Player 6.1.1
+    ui/main_window.py) pads table cells by 20 px, which left the name editor 0 px high, grey on dark."""
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QApplication, QLineEdit
+
+    from neon_rim.aoi import rectangle
+    from neon_rim.synthetic import make_reference_image
+
+    app = QApplication.instance()
+    old = (app.styleSheet(), app.palette())
+    app.setPalette(QPalette(QColor("#1c2021")))
+    app.setStyleSheet("""QWidget { font-family: arial; font-size: 11pt; color: #a09fa6; }
+        QTableWidget, QHeaderView { background: transparent; border: none; }
+        QTableWidget::item { border-bottom: 1px solid #292d2d; padding: 20px; padding-left: 0px; }
+        QTableWidget::item:selected { background: #292d2d; }""")
+    try:
+        v = plugin_module.ReferenceView(make_reference_image(1, 300, 400))
+        v.aois.append(rectangle("logo", 1, 1, 50, 50))
+        v._fill_table()
+        v.show()
+        v.table.editItem(v.table.item(0, 1))
+        QApplication.processEvents()
+        ed = [e for e in v.table.findChildren(QLineEdit) if e.isVisible()][0]
+        img = ed.grab().toImage()
+        light = np.array([[QColor(img.pixel(x, y)).lightness() for x in range(img.width())] for y in range(img.height())])
+        assert ed.height() >= v.table.visualItemRect(v.table.item(0, 1)).height() - 2 >= 20  # the whole cell
+        assert np.median(light) > 230 and light.min() < 140  # light field with a contrasting border/selection
+        v.close()
+    finally:
+        app.setStyleSheet(old[0])
+        app.setPalette(old[1])
+
+
+def test_aoi_statistics_from_export(plugin_module, tmp_path):
+    """The Reference view shows aoi_metrics.csv of an export only if it was made with the selected image."""
+    from types import SimpleNamespace
+
+    p = plugin_module.ReferenceImageMapperPlugin()
+    p._ref = SimpleNamespace(sha256="abc")
+    (tmp_path / "summary.json").write_text(json.dumps({"reference_image": {"sha256": "abc"}, "created_utc": "2026-11-26T10:00:00+00:00"}))
+    pd.DataFrame({"aoi": ["logo"], "fixations": [2]}).to_csv(tmp_path / "aoi_metrics.csv", index=False)
+    p._load_aoi_stats(str(tmp_path))
+    assert p._aoi_stats[0]["aoi"].tolist() == ["logo"] and "2026-11-26 10:00" in p._aoi_stats[1]
+    p._aoi_stats = None
+    p._ref = SimpleNamespace(sha256="other image")
+    p._load_aoi_stats(str(tmp_path))
+    p._load_aoi_stats(str(tmp_path / "missing"))
+    assert p._aoi_stats is None
 
 
 def test_install_script_vendors_engine(tmp_path):
@@ -361,8 +551,13 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     st = json.loads((cache / "job_status.json").read_text())
     assert st["state"] == "done" and "speed/accuracy 3" in st["message"] and "2 CPU cores" in st["message"]
 
-    # 4. export for the export window, reusing the cache
-    settings = _write_settings(rec, e2e_recording, (int(ft[0]), int(ft[-1])), {"analyse": "export_window"})
+    # 4. export for the export window, reusing the cache; AOIs next to the reference image are used (plan item 1)
+    from neon_rim.aoi import aoi_path, grid_aois, save_aois
+
+    ref = tmp_path / "poster.png"  # a copy: an AOI file next to the shared test reference would change other tests
+    shutil.copy(e2e_recording.reference_path, ref)
+    save_aois(aoi_path(ref), grid_aois(1200, 1600, 2, 2), 1200, 1600)
+    settings = _write_settings(rec, e2e_recording, (int(ft[0]), int(ft[-1])), {"analyse": "export_window", "reference_image": str(ref)})
     dest = tmp_path / "export"
     dest.mkdir()
     r = _run_job(rec, env, tmp_path, "ReferenceImageMapperPlugin.bg_export", str(dest))
@@ -377,6 +572,8 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     m = (g["mapping status"] == "mapped").to_numpy() & gt["gt on reference"].to_numpy()
     err = np.hypot(g["gaze position in reference image x [px]"] - gt["gt reference x [px]"], g["gaze position in reference image y [px]"] - gt["gt reference y [px]"])[m]
     assert m.sum() > 0.4 * len(g) and np.median(err) <= 1.0
-    assert json.loads((cache / "job_status.json").read_text())["state"] == "done"
+    st = json.loads((cache / "job_status.json").read_text())
+    assert st["state"] == "done" and "AOI statistics for 4 AOIs" in st["message"]
+    assert pd.read_csv(out / "aoi_metrics.csv")["aoi"].tolist() == ["r1c1", "r1c2", "r2c1", "r2c2"] and s["aois"]["count"] == 4
     after = {p.name: p.read_bytes() for p in rec.iterdir() if p.is_file()}
     assert after == before  # only .neon_player/ (Neon Player's own folder) was written
