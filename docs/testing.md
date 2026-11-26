@@ -326,13 +326,14 @@ screenshot).** Changes to the AOI editor:
 | click the colour square to change the colour | colour square in its own table column; a click opens the colour dialog | `test_aoi_editor` (colour dialog replaced by a stub returning a colour) |
 | right-click: rename / delete / change colour | context menu on table rows: *Rename*, *Colour...*, *Delete* | `test_aoi_editor`: menu entries, Delete and Rename triggered |
 | help text | *AOIs* text updated (Pointer, V, delete key, dragging, colour square, right-click) | the "?" pop-up still fits without scrolling |
+| AOI names hard to read on dark image parts (screenshot; follow-up request) | names drawn on a light rounded label | `test_aoi_labels_readable_on_dark_image` (black image: label light, image dark); rendered on a darkened image under the theme |
 
 Found on the way: the final mouse position of a drag was only applied by the last move event; it is
 now also applied on release.
 
 | suite | command | result |
 |---|---|---|
-| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **111 passed** (4 min 10 s) |
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **112 passed** (4 min 11 s; with the label test) |
 | full suite, project `.venv` | `pytest` | 94 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
 
 Not checked: drawing with a real mouse/trackpad on the Mac (only QtTest events offscreen); the

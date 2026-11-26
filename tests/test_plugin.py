@@ -416,6 +416,25 @@ def test_aoi_editor(plugin_module, tmp_path, monkeypatch):
     v2.close()
 
 
+def test_aoi_labels_readable_on_dark_image(plugin_module):
+    """User request: AOI names on a light background (black text on dark image parts was unreadable)."""
+    from PySide6.QtWidgets import QApplication
+
+    from neon_rim.aoi import rectangle
+
+    v = plugin_module.ReferenceView(np.zeros((400, 300, 3), np.uint8))  # black image
+    v.aois.append(rectangle("logo", 50, 50, 250, 350))
+    v.show()
+    QApplication.processEvents()
+    c = v.canvas
+    img = c.grab().toImage()
+    corner = c.to_widget(50, 50)
+    label = [img.pixelColor(int(corner.x()) + dx, int(corner.y()) + dy).lightness() for dx in (6, 8) for dy in (6, 8)]
+    inside = img.pixelColor(int(c.to_widget(150, 300).x()), int(c.to_widget(150, 300).y())).lightness()
+    assert min(label) > 200 and inside < 60  # light label at the AOI's corner, the image stays dark elsewhere
+    v.close()
+
+
 def test_aoi_name_editor_readable_in_neon_player_theme(plugin_module):
     """User report: renaming showed no visible field in Neon Player. Its theme (rules copied from Neon Player 6.1.1
     ui/main_window.py) pads table cells by 20 px, which left the name editor 0 px high, grey on dark."""

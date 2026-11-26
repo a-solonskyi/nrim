@@ -374,8 +374,14 @@ class AOICanvas(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(c, 3 if i == self.selected else 2))
             p.drawPolygon(poly)
+            # name on a light label: readable on dark parts of the image (user screenshot)
+            corner, fm = poly.boundingRect().topLeft(), p.fontMetrics()
+            label = QRectF(corner.x() + 4, corner.y() + 4, fm.horizontalAdvance(a["name"]) + 10, fm.height() + 4)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 225))
+            p.drawRoundedRect(label, 3, 3)
             p.setPen(QPen(QColor("#0b0b0b")))
-            p.drawText(poly.boundingRect().topLeft() + QPointF(5, 15), a["name"])
+            p.drawText(label, Qt.AlignmentFlag.AlignCenter, a["name"])
             if i == self.selected:
                 for q in poly:
                     p.fillRect(QRectF(q.x() - 4, q.y() - 4, 8, 8), c)
