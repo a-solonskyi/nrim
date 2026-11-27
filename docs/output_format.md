@@ -143,6 +143,109 @@ Below the table one card per image: verdict, advice, the image and its texture m
 features, red = too plain to detect). "Found" in the simulation means localized by the mapper's own
 localizer with every corner within 5 % of the apparent size of the true position.
 
+## Study (`neon-rim batch`)
+
+```bash
+neon-rim batch STUDY_FOLDER REFERENCES -o OUT --participants participants.csv [--level 1-5] [--workers N]
+               [--start-event NAME --end-event NAME] [--pooling participant|observation]
+               [--min-worn PCT] [--min-localization PCT] [--min-mapping PCT] [--require-calibration]
+```
+
+* **Recordings:** every folder below `STUDY_FOLDER` (any depth) that contains `gaze.csv`,
+  `world_timestamps.csv`, `info.json` or an `.mp4` file; native and Pupil Cloud folders can be mixed.
+  Hidden folders and the output folder are not searched. A folder that looks like a recording but cannot
+  be read is reported as `failed`, not skipped.
+* **References:** one image or a folder of images; each image's AOI file (`<name>.aois.json`) is used
+  automatically. Outputs are named after the file name without extension.
+* **participants.csv** (optional): a column `recording id` (as in the recording's `info.json` and in every
+  output; unique) and any other columns - `participant` and `condition` are used for the pooled heatmaps,
+  all columns are copied into the combined tables as written. Without a `participant` column (or an empty
+  value) every recording counts as its own participant. Rows without a recording are reported as
+  `missing`; recordings without a row are processed and listed as a warning.
+* **Analysis window:** `--start-event` / `--end-event` are looked up in each recording (a recording without
+  the event fails with that reason). Without them the whole recording is analysed.
+* **Processing:** one recording at a time; each scene frame is decoded and its SIFT features detected once
+  for all reference images; then every reference is mapped exactly as by `neon-rim map` (same settings:
+  `--level` as the plugin's speed/accuracy slider, `--config`, `--workers`).
+* **Resuming:** a recording is finished when `OUT/recordings/<folder>/done.json` exists. Running the same
+  command again skips finished recordings; an interrupted recording continues from its localization
+  cache (saved every 20 s and on interruption). Changing the settings, a reference image or an AOI file
+  processes the recordings again (localizations are reused when the localizer settings are the same).
+  participants.csv, the exclusion rules and `--pooling` only affect the study files, which are rebuilt at
+  the end of every run - change them and run again without processing anything.
+* **Exit code:** 0 if every recording was processed, 1 if any failed (the others are complete),
+  2 for invalid input (e.g. an unreadable reference image or AOI file), 130 if interrupted.
+
+| file in `OUT` | content |
+|---|---|
+| `report.html` | study report: counts, warnings, data-quality table (links to each recording's own `report.html`), pooled heatmaps, AOI summary per condition |
+| `data_quality.csv` | one row per recording x reference (one row per failed / missing recording): worn %, localization and mapping coverage, calibration status, exclusion flags |
+| `gaze_mapped.csv`, `fixations_mapped.csv`, `aoi_metrics.csv` | the recordings' files one below the other, with the columns `reference`, `recording folder`, the participants.csv columns and `excluded` in front; all other values copied unchanged |
+| `heatmaps/<reference>/heatmap_<weighting>_all.png` | pooled heatmap of all included recordings (`<weighting>`: `heatmap.weighting` of the settings, default `fixation_duration`) |
+| `heatmaps/<reference>/heatmap_<weighting>_condition_<name>.png` | the same per condition (participants.csv column `condition`) |
+| `heatmaps/<reference>/heatmap_<weighting>_<group>_density.npy` | the pooled density (float32); unit in `study_summary.json` (`heatmaps.<reference>.<group>.unit`) |
+| `study_summary.json` | settings, counts, per-recording status, pooled-heatmap information (participants, recordings, unit, sigma), warnings |
+| `data_dictionary.csv` | all columns, including the study files |
+| `recordings/<folder>/<reference>/` | all outputs of `neon-rim map` for this recording and reference |
+| `recordings/<folder>/log.txt`, `done.json` | processing log (appended on every attempt; errors with traceback) and the "finished" marker |
+
+**Exclusion rules** (all off by default) flag rows of `data_quality.csv` (`excluded`, `exclusion reasons`): a
+value below the minimum, a value that is unknown (e.g. no worn data), or - with `--require-calibration` -
+a recording without its own camera calibration. Flagged rows are **left out of the pooled heatmaps and the
+report's AOI summary**, and **kept in the combined CSV files** with `excluded = TRUE`: the analysis decides.
+Failed and missing recordings are always `excluded = TRUE`. The rules apply per recording x reference
+(the same recording can be fine for one image and poor for another).
+
+**Pooled heatmaps** use the included rows of one reference image, recomputed from each recording's
+`fixations_mapped.csv` (or `gaze_mapped.csv`) exactly as its own heatmap (same points, weights, sigma):
+
+* `--pooling participant` (default): equal weight per participant. Each participant's recordings are summed
+  and divided by that participant's total weight (e.g. total fixation duration on the image), so every
+  participant's map integrates to 1; the pooled map is the mean of these maps. Unit: share of a
+  participant's total per reference px^2 (the figure's colour bar: per 100 x 100 px). Participants without
+  any data on the image cannot be normalised and are left out (listed in `study_summary.json`,
+  `heatmaps.<reference>.<group>.without data`).
+* `--pooling observation`: the sum of all recordings' maps - every fixation (or sample) counts once, so
+  participants with more data weigh more. Unit as a single recording's map (e.g. ms per reference px^2).
+
+Both are checked numerically against independent computations in `tests/test_study.py`.
+
+### `data_quality.csv`
+
+| column | type | unit | description |
+|---|---|---|---|
+| `recording folder` | string |  | recording folder, relative to the study folder (empty for `missing`) |
+| `recording id` | string |  | from the recording (for `failed`: from its `info.json`, if readable) |
+| *(columns of participants.csv)* | string as written |  | joined by `recording id` |
+| `format` | string |  | `native` / `cloud` |
+| `reference` | string |  | reference image; one row per recording x reference (empty for `failed` and `missing`) |
+| `status` | string |  | `ok`; `failed` (could not be processed: reason in `error` and the recording's `log.txt`); `missing` (in participants.csv, not found in the study folder) |
+| `error` | string |  | reason for `failed` / `missing` |
+| `calibration status` | string |  | `present` / `missing_used_typical` / `missing_not_corrected` (as in `summary.json`) |
+| `gaze samples in window` | integer |  | denominator of `mapping coverage [%]` and `worn [%]` |
+| `worn [%]` | double | % | gaze samples in the window with worn >= 0.5 / samples with worn data; empty if the recording has none |
+| `frames analysed` | integer |  | denominator of `localization coverage [%]` |
+| `localization coverage [%]` | double | % | 100 x `summary.json` `localization.localization_coverage` |
+| `mapping coverage [%]` | double | % | 100 x `summary.json` `gaze.mapping_coverage` |
+| `excluded` | logical |  | TRUE if any exclusion rule applies, or `status` is not `ok` |
+| `exclusion reasons` | string |  | the rules that apply, e.g. `mapping coverage 31.0 % < 50 %`; a rule whose value is unknown applies (`worn unknown`); empty if none |
+
+### Combined `gaze_mapped.csv`, `fixations_mapped.csv`, `aoi_metrics.csv`
+
+| column | type | unit | description |
+|---|---|---|---|
+| `reference` | string |  | reference image (file name without extension); coordinates are pixels of this image |
+| `recording folder` | string |  | recording folder, relative to the study folder |
+| *(columns of participants.csv)* | string as written |  | every column except `recording id` (e.g. `participant`, `condition`, covariates); empty if the recording has no row |
+| `excluded` | logical |  | TRUE if `data_quality.csv` flags this recording x reference; the rows are kept - filter in the analysis |
+| *(all other columns)* |  |  | unchanged from the recording's own file (tables below); a column that only some recordings have (e.g. `section id` of Pupil Cloud recordings) is empty for the others |
+
+```r
+library(readr); library(dplyr)
+a <- read_csv("OUT/aoi_metrics.csv") |> filter(!excluded, reference == "poster")
+a |> group_by(aoi, condition) |> summarise(fixated = mean(`aoi hit`), dwell = mean(`dwell share of exposure`))
+```
+
 ## Conventions
 
 * Coordinates: reference image pixels at the image's **original resolution**, origin top-left,

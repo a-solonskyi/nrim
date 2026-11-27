@@ -224,6 +224,7 @@ class Scenario:
     # gaze behaviour
     gaze_noise_px: float = 0.0  # measurement noise added to scene gaze (0 = exact geometry)
     p_fixation_on_reference: float = 0.8
+    target_region: tuple[float, float, float, float] = (0.04, 0.04, 0.96, 0.96)  # (x0, y0, x1, y1) fractions of the reference: where fixations on it land
     timestamp_jitter_ms: float = 0.2
     camera: CameraModel | None = None  # default: typical Neon intrinsics
 
@@ -499,7 +500,8 @@ def _simulate_gaze(scene: SyntheticScene, t_gaze: np.ndarray) -> pd.DataFrame:
         if sc.gaze_on_occluder and scene.occluder_active(t):
             p = scene.occluder_centre_ref(t)  # looking at the hand that covers the reference
         elif rng.random() < sc.p_fixation_on_reference:
-            p = np.array([rng.uniform(0.04, 0.96) * scene.ref_w, rng.uniform(0.04, 0.96) * scene.ref_h])
+            x0, y0, x1, y1 = sc.target_region
+            p = np.array([rng.uniform(x0, x1) * scene.ref_w, rng.uniform(y0, y1) * scene.ref_h])
         else:  # on the wall next to the reference (same plane, outside the image bounds)
             side = rng.choice([-1, 1])
             p = np.array([scene.ref_w * (0.5 + side * rng.uniform(0.62, 1.2)), scene.ref_h * rng.uniform(-0.2, 1.2)])

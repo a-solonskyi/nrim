@@ -346,6 +346,48 @@ on a real recording (`cat_study`); the AOI layer in Safari; AOI names with non-A
 the PNG figures (OpenCV's font: shown as "?"; plugin, report and CSV are fine). The new help text
 *AOIs* still needs the user's review (as the texts of 4a).
 
+## 1j. Batch processing of a whole study (development plan 2, 2026-11-27)
+
+Changes: `src/neon_rim/study.py` and CLI `neon-rim batch STUDY REFERENCES -o OUT [--participants CSV]`
+(definitions: `docs/output_format.md`, section "Study"). `pipeline.localize_frames` accepts several
+localizers/tables (one decode and one SIFT detection per frame for all references; with one reference the
+behaviour is unchanged) and `pipeline.load_cached_table` is the cache check shared with `get_localization`.
+`QUALITY_LEVELS` moved from the plugin to `config.py` (the plugin imports it; `--level` uses the same
+table). The synthetic generator has a new `Scenario.target_region` (where fixations on the reference land;
+the default reproduces earlier recordings exactly - all earlier tests pass unchanged).
+
+Acceptance data (`tests/test_study.py`): 6 synthetic recordings (2 s, 800 x 600 scene video, 200 Hz gaze),
+3 participants x 2 conditions; condition *left*: every fixation on the poster targets x < 40 % of its width,
+*right*: x > 60 %; native and Pupil Cloud format mixed, in nested folders (`site_a/`, `site_b/`); two
+reference images (the poster with an AOI file *left half / right half*, and an image that never appears);
+participants.csv with participant, condition, age; plus a Cloud recording without its video and a
+participants.csv row without a recording; plus a folder that is not a recording.
+
+| check | how | result |
+|---|---|---|
+| **known effect** | `test_known_condition_effect`, `test_r_snippet_reads_study_metrics` | AOI *left* fixated in 3/3 *left* recordings and 0/3 *right* ones, AOI *right* the reverse (CSV, report and the R snippet of `output_format.md` agree); share of each condition map's mass in its own half: 0.99992 (*left*) and 0.99999 (*right*); 4-5 mapped fixations on the poster per recording |
+| **pooled maps, numerically** | `test_pooled_maps_verified_numerically`, `test_rerun_with_rules_and_observation_pooling`, `test_pool_maps_handmade` | per-recording maps = each run's own `heatmap_*_density.npy` (fixation duration and gaze weighting); *participant* pooling = mean over participants of (sum of their maps / their total duration), computed independently from the combined `fixations_mapped.csv`, for all and per condition; *observation* pooling = sum of the recording maps = one density of all fixations together; all equal within float32 precision. Integral of the participant-pooled map 0.998 (1 minus Gaussian tails beyond the image). Hand-made case: participant A (2 recordings, 100 + 300 ms) and B (10 ms) weigh 0.5 each; a participant without data is left out and listed |
+| **interrupted run resumes** | `test_interrupted_run_resumes`: first run stopped by `KeyboardInterrupt` at 50 % of the 3rd recording's localization; second run from the command line | 1st and 2nd recording skipped (their `done.json` byte-identical); the 3rd reused 60 of its 120 frame results (2 references x 60 frames) from the cache saved on interruption and localized only the other 60; its `log.txt` shows the interruption (with traceback) and the completed second attempt |
+| **missing / corrupt recording** | `test_corrupt_and_missing_recordings_reported` | exit code 1; `data_quality.csv`: the recording without video `failed` (reason: no scene video; participant P4 joined via the id in its `info.json`), the participants.csv row without recording `missing`; both excluded, listed as warnings in the report, the failure with traceback in its `log.txt`; the 6 good recordings complete (12 rows = 6 x 2 references); the folder `notes/` is not taken for a recording |
+| recordings never modified | `study_run` fixture; `test_level_and_changed_settings` | study folder byte-identical after both runs (all files hashed); `-o` inside a recording refused before anything is written (exit 2, folder not created); `-o` = study folder refused |
+| combined tables | `test_combined_tables` | per recording x reference: same rows and values as the recording's own file; participant, condition, age correct; row counts add up; all columns documented in `data_dictionary.csv`; R conventions (no `nan`, `True`, `<NA>`) |
+| quality table | same tests | coverage values = each run's `summary.json`; worn 100 %, calibration present; the never-shown image has localization coverage 0 %, the poster > 95 % |
+| rules and pooling without processing again | `test_rerun_with_rules_and_observation_pooling` (copy of the output) | all 6 recordings skipped; `--min-localization 50 --min-worn 90`: exactly the rows of the absent image flagged (`localization coverage 0.0 % < 50 %`), kept in `gaze_mapped.csv` with `excluded = TRUE`, left out of the maps; a stale heatmap file of an earlier run is removed |
+| settings | `test_level_and_changed_settings`, `test_quality_rules`, `test_participants_csv_validation`, `test_find_recordings` | `--level 1` -> every 6th frame at 50 %, `--level 2` -> 3rd at 75 % (same table as the plugin); same settings skipped, other level processed again; `--start-event/--end-event` sets the window; a recording without the event fails with that reason; participants.csv: missing `recording id`, duplicates, column names used by the outputs refused; values kept as written (`007`); discovery: nested, hidden folders and the output folder skipped, nothing below a recording searched |
+| report | `test_study_report`; screenshots in headless Chrome (synthetic study and real recording) | found on the way and fixed: the full error text of a failed recording widened the quality table so that its right half was cut off (now in the warnings list only); the per-recording *report* links were dark blue on the dark theme; the study name was empty for `neon-rim batch . ...` |
+| **real recording** | `neon-rim batch . cat.jpg -o <scratch> --level 3 --no-video` in `../reference studies/` (user's Mac, 11 cores) | 1 recording found (`cat_study`; the image folder `p004_references` ignored); 2,530 of 5,059 frames analysed in 207 s; localization coverage 7.8 % (the cat is in view ~25 s of 2.9 min), mapping coverage 7.4 %, worn 94.7 %, calibration present; second run: skipped; files of the study folder unchanged (sizes and modification times, `.neon_player/` excluded); `cat.aois.json` contains no AOIs, so `aoi_metrics.csv` has 0 rows (correct) |
+
+| suite | command | result |
+|---|---|---|
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **125 passed** (4 min 36 s) |
+| full suite, project `.venv` | `pytest` | 107 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
+| study tests alone | `pytest tests/test_study.py` | 13 passed (34 s; 30 s of it generating and processing the study) |
+
+Not checked: Pupil Cloud downloads made by Pupil Cloud itself (one folder per recording is assumed);
+large studies (memory is bounded by design - combined CSVs are streamed in chunks, one recording in
+memory at a time - but not measured beyond these recordings); the study report in Safari; a
+`participants.csv` saved by Excel with `;` separators (not supported: comma-separated only).
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

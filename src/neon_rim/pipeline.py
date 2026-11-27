@@ -74,10 +74,10 @@ def frame_range_for_window(frame_ts: np.ndarray, window: tuple[int, int] | None,
 
 
 def localize_frames(
-    recording: Recording, localizer: FrameLocalizer, table: LocalizationTable, start: int, stop: int,
-    workers: int | None = None, progress: Progress | None = None, should_cancel: Callable[[], bool] | None = None,
-    on_status: Callable[[dict], None] | None = None, checkpoint: Callable[[], None] | None = None,
-    checkpoint_interval_s: float = 20.0, frame_step: int = 1,
+    recording: Recording, localizer: FrameLocalizer | list[FrameLocalizer], table: LocalizationTable | list[LocalizationTable],
+    start: int, stop: int, workers: int | None = None, progress: Progress | None = None,
+    should_cancel: Callable[[], bool] | None = None, on_status: Callable[[dict], None] | None = None,
+    checkpoint: Callable[[], None] | None = None, checkpoint_interval_s: float = 20.0, frame_step: int = 1,
 ) -> None:
     """Localize frames [start, stop) into ``table``.
 
@@ -86,11 +86,24 @@ def localize_frames(
     ``on_status`` receives a dict (done, total, localized, elapsed_s, eta_s) about every
     10 frames; ``checkpoint`` is called every ``checkpoint_interval_s`` seconds so that
     work is kept if the job is stopped.
+
+    Lists of localizers and tables (same localizer settings, one table per reference image)
+    localize several references in one pass: each frame is decoded and its SIFT features are
+    detected once (as in ``neon-rim screen``); a frame already in a table is not redone for it.
     """
-    todo = [i for i in range(start, stop, max(1, int(frame_step))) if table.status[i] == NOT_PROCESSED]
+    locs = localizer if isinstance(localizer, list) else [localizer]
+    tables = table if isinstance(table, list) else [table]
+    todo = [i for i in range(start, stop, max(1, int(frame_step))) if any(t.status[i] == NOT_PROCESSED for t in tables)]
     if not todo:
         return
     todo_set = set(todo)
+
+    def work(gray: np.ndarray, need: list[int]) -> list:
+        if len(locs) == 1:
+            return [locs[0].localize(gray)]
+        feats = locs[need[0]].detect(gray)
+        return [locs[k].localize_features(gray, feats) for k in need]
+
     workers = workers or max(1, min(8, (os.cpu_count() or 2)))
     old_threads = cv2.getNumThreads()
     cv2.setNumThreads(1 if workers > 1 else old_threads)  # parallelise over frames, not inside OpenCV
@@ -103,11 +116,12 @@ def localize_frames(
             def drain(limit: int) -> None:
                 nonlocal n_done, n_loc, last_save
                 while len(pending) > limit:
-                    i, fut = pending.popleft()
-                    r = fut.result()
-                    table.set(i, r)
+                    i, need, fut = pending.popleft()
+                    results = fut.result()
+                    for k, r in zip(need, results):
+                        tables[k].set(i, r)
                     n_done += 1
-                    n_loc += int(r.localized)
+                    n_loc += int(any(r.localized for r in results))
                     if n_done % 10 == 0 or n_done == n_total:
                         if progress:
                             progress("localizing reference image", n_done / n_total)
@@ -126,7 +140,8 @@ def localize_frames(
                 if i not in todo_set:
                     continue
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                pending.append((i, pool.submit(localizer.localize, gray)))
+                need = [k for k, t in enumerate(tables) if t.status[i] == NOT_PROCESSED]
+                pending.append((i, need, pool.submit(work, gray, need)))
                 drain(2 * workers)
             drain(0)
     finally:
@@ -144,6 +159,22 @@ def _cache_key(reference: ReferenceModel, localizer_cfg, recording: Recording) -
     }
 
 
+def load_cached_table(recording: Recording, reference: ReferenceModel, cfg: MapperConfig,
+                      cache_dir: Path | None) -> tuple[LocalizationTable, bool]:
+    """(table, cache used): the cached table if it matches reference, settings and recording, else an empty one."""
+    key = _cache_key(reference, cfg.localizer, recording)
+    if cache_dir is not None and (Path(cache_dir) / "localization_meta.json").exists():
+        try:
+            cached = LocalizationTable.load(cache_dir)
+            if all(cached.meta.get(k) == v for k, v in key.items()) and len(cached) == recording.n_frames:
+                return cached, True
+        except Exception as exc:  # noqa: BLE001 - a corrupt cache is ignored, not fatal
+            log.warning("ignoring unreadable localization cache: %s", exc)
+    return LocalizationTable.empty(
+        recording.frame_timestamps_ns, reference.width, reference.height, (reference.grid_rows, reference.grid_cols), key
+    ), False
+
+
 def get_localization(
     recording: Recording, reference: ReferenceModel, cfg: MapperConfig, frame_range: tuple[int, int],
     cache_dir: Path | None = None, workers: int | None = None, progress: Progress | None = None,
@@ -156,21 +187,8 @@ def get_localization(
     where its last checkpoint left off.
     """
     localizer = FrameLocalizer(reference, recording.camera, cfg.localizer)
-    key = _cache_key(reference, cfg.localizer, recording)
-    table = None
-    cache_info = {"used": False, "dir": str(cache_dir) if cache_dir else None}
-    if cache_dir is not None and (Path(cache_dir) / "localization_meta.json").exists():
-        try:
-            cached = LocalizationTable.load(cache_dir)
-            if all(cached.meta.get(k) == v for k, v in key.items()) and len(cached) == recording.n_frames:
-                table = cached
-                cache_info["used"] = True
-        except Exception as exc:  # noqa: BLE001 - a corrupt cache is ignored, not fatal
-            log.warning("ignoring unreadable localization cache: %s", exc)
-    if table is None:
-        table = LocalizationTable.empty(
-            recording.frame_timestamps_ns, reference.width, reference.height, (reference.grid_rows, reference.grid_cols), key
-        )
+    table, used = load_cached_table(recording, reference, cfg, cache_dir)
+    cache_info = {"used": used, "dir": str(cache_dir) if cache_dir else None}
     before = int((table.status != NOT_PROCESSED).sum())
     t0 = time.perf_counter()
     save = (lambda: table.save(cache_dir, recording.recording_id)) if cache_dir is not None else None

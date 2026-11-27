@@ -157,6 +157,38 @@ _add("aoi_fixations.csv", [
 ])
 
 
+_add("batch: gaze_mapped.csv, fixations_mapped.csv, aoi_metrics.csv", [
+    ("reference", "string", "", "reference image (file name without extension); coordinates are pixels of this image"),
+    ("recording folder", "string", "", "recording folder, relative to the study folder"),
+    ("(columns of participants.csv)", "string as written", "", "every column of participants.csv except 'recording id' "
+     "(e.g. participant, condition, covariates), joined by 'recording id'; empty if the recording has no row"),
+    ("excluded", "logical", "", "TRUE if data_quality.csv flags this recording x reference (see 'exclusion reasons'); the rows "
+     "are kept - filter in the analysis"),
+    ("(all other columns)", "", "", "unchanged from the recording's own file (see that file's table); a column that only some "
+     "recordings have (e.g. 'section id' of Pupil Cloud recordings) is empty for the others"),
+])
+
+_add("batch: data_quality.csv", [
+    ("recording folder", "string", "", "recording folder, relative to the study folder (empty for 'missing')"),
+    ("recording id", "string", "", "from the recording (for 'failed': from its info.json, if readable)"),
+    ("(columns of participants.csv)", "string as written", "", "joined by 'recording id'"),
+    ("format", "string", "", "native | cloud"),
+    ("reference", "string", "", "reference image; one row per recording x reference (empty for 'failed' and 'missing')"),
+    ("status", "string", "", "ok | failed (could not be processed: reason in 'error' and the recording's log.txt) | missing "
+     "(in participants.csv, not found in the study folder)"),
+    ("error", "string", "", "reason for 'failed' / 'missing'"),
+    ("calibration status", "string", "", "present | missing_used_typical | missing_not_corrected (as in summary.json)"),
+    ("gaze samples in window", "integer", "", "denominator of 'mapping coverage [%]' and 'worn [%]'"),
+    ("worn [%]", "double", "%", "gaze samples in the window with worn >= 0.5 / samples with worn data; empty if the recording has none"),
+    ("frames analysed", "integer", "", "denominator of 'localization coverage [%]'"),
+    ("localization coverage [%]", "double", "%", "100 x summary.json localization.localization_coverage"),
+    ("mapping coverage [%]", "double", "%", "100 x summary.json gaze.mapping_coverage"),
+    ("excluded", "logical", "", "TRUE if any exclusion rule applies, or status is not 'ok'"),
+    ("exclusion reasons", "string", "", "the rules that apply, e.g. 'mapping coverage 31.0 % < 50 %'; a rule whose value is "
+     "unknown applies ('worn unknown'); empty if none"),
+])
+
+
 def data_dictionary() -> pd.DataFrame:
     return pd.DataFrame(_D, columns=["file", "column", "type", "unit", "description"])
 

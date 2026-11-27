@@ -106,6 +106,10 @@ neon-rim map path/to/recording reference.png -o results/P01 --start-event stim.o
 # (every 3rd frame at half resolution; approximate, for finding where images appear)
 neon-rim screen path/to/recording "path/to/reference image folder" -o results/screening
 
+# a whole study: every recording below a folder x every reference image -> results/study/report.html
+# (resumable; combined CSVs with participant/condition, data-quality table, pooled heatmaps)
+neon-rim batch "path/to/study folder" "path/to/reference image folder" -o results/study --participants participants.csv
+
 # BEFORE a long run: can each reference image be found? traffic light + advice -> reference_check.html
 neon-rim check-references "path/to/reference image folder" -o reference_check.html
 

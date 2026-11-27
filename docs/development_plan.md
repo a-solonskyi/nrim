@@ -182,6 +182,22 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   verified numerically; interrupted run resumes; one missing/corrupt recording is reported, the
   rest completes.
 * Size: M. Model: Opus 5.5, high. Depends on item 1 for AOI metrics (can start without it).
+* **Done 2026-11-27** (`docs/testing.md` 1j): `src/neon_rim/study.py`, CLI `neon-rim batch` (`--participants`,
+  `--level`, `--workers`, `--start-event/--end-event`, `--pooling participant|observation`, exclusion rules
+  `--min-worn/--min-localization/--min-mapping/--require-calibration`); outputs and definitions in
+  `docs/output_format.md`, section "Study". One decoding/SIFT pass per recording for all references
+  (`pipeline.localize_frames` now takes several references), then `neon-rim map` per reference; `done.json`
+  marks a finished recording. Acceptance met on a synthetic study of 6 recordings (3 participants x 2
+  conditions, native and Cloud, nested folders): built-in condition effect recovered (AOI hit 100 % / 0 %,
+  > 99 % of each condition map's mass in its half); pooled maps equal independent computations (both
+  weightings); a run interrupted during localization resumes (finished recordings skipped, partial
+  localization reused); a corrupt recording and a participants.csv row without recording are reported, the
+  rest completes. Deviations: exclusion rules flag rows per recording x reference; flagged rows are left out
+  of the pooled heatmaps and the report's AOI summary but kept in the CSVs (column `excluded`); only the
+  configured heatmap weighting is pooled (default fixation duration; others via `--config`); `aoi_fixations.csv`
+  is not combined (it stays in each recording's folder); the analysis window comes from event names that
+  must exist in every recording (no per-recording times in participants.csv); the study report is static
+  (pooled figures, quality table, AOI summary per condition), not interactive like a recording's `report.html`.
 
 ---
 

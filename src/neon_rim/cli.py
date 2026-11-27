@@ -1,4 +1,4 @@
-"""Command-line interface: ``neon-rim map | frame | screen | check-references | config | synth``."""
+"""Command-line interface: ``neon-rim map | frame | screen | batch | check-references | config | synth``."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
-from .config import HEATMAP_PALETTES, MapperConfig
+from .config import HEATMAP_PALETTES, QUALITY_LEVELS, MapperConfig
 
 
 def _progress_printer():
@@ -143,6 +143,27 @@ def cmd_screen(args) -> int:
     return 0
 
 
+def cmd_batch(args) -> int:
+    from .study import QualityRules, run_study  # noqa: PLC0415
+
+    cfg = MapperConfig.from_dict(json.loads(Path(args.config).read_text())) if args.config else None
+    rules = QualityRules(args.min_worn, args.min_localization, args.min_mapping, args.require_calibration)
+    try:
+        meta = run_study(args.study, args.references, args.output, args.participants, cfg, args.level, args.workers,
+                         args.start_event, args.end_event, args.missing_calibration, args.pooling, rules, not args.no_video,
+                         progress=None if args.quiet else _progress_printer(), echo=print)
+    except KeyboardInterrupt:
+        print("interrupted: finished recordings are kept; run the same command again to continue", file=sys.stderr)
+        return 130
+    c = meta["counts"]
+    print(f"{c['processed']} processed, {c['skipped']} finished before, {c['failed']} failed, {c['missing']} missing "
+          f"(participants.csv); {c['excluded rows (of ok)']} rows excluded by the quality rules")
+    for w in meta["warnings"]:
+        print(f"WARNING: {w}")
+    print(f"report: {Path(args.output) / 'report.html'}")
+    return 1 if c["failed"] else 0
+
+
 def cmd_check(args) -> int:
     from .checker import check_folder, write_html  # noqa: PLC0415
     from .config import LocalizerConfig  # noqa: PLC0415
@@ -229,6 +250,29 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("-q", "--quiet", action="store_true")
     sc.set_defaults(func=cmd_screen)
 
+    b = sub.add_parser("batch", help="process a whole study: every recording x reference image, combined tables, data quality, "
+                                      "pooled heatmaps, study report")
+    b.add_argument("study", help="study folder; recordings (native and/or Pupil Cloud) are searched in all sub-folders")
+    b.add_argument("references", help="reference image, or a folder of reference images (each with its optional <name>.aois.json)")
+    b.add_argument("-o", "--output", required=True, help="output folder (report.html, combined CSVs, recordings/)")
+    b.add_argument("--participants", help="CSV with a column 'recording id' and any of 'participant', 'condition' and covariates")
+    b.add_argument("--start-event", help="analysis window per recording: from this event (in every recording)")
+    b.add_argument("--end-event", help="... to this event")
+    b.add_argument("--level", type=int, choices=sorted(QUALITY_LEVELS),
+                   help="speed/accuracy as in the plugin: 5 = every frame at full resolution (default), 1 = fastest")
+    b.add_argument("--workers", type=int, help="parallel worker threads (default: CPU count, max 8)")
+    b.add_argument("--pooling", choices=["participant", "observation"], default="participant",
+                   help="pooled heatmaps: equal weight per participant (default) or every observation counts once (sum)")
+    b.add_argument("--min-worn", type=float, metavar="PCT", help="exclusion rule: flag rows with less worn time [%%]")
+    b.add_argument("--min-localization", type=float, metavar="PCT", help="exclusion rule: minimum localization coverage [%%]")
+    b.add_argument("--min-mapping", type=float, metavar="PCT", help="exclusion rule: minimum gaze mapping coverage [%%]")
+    b.add_argument("--require-calibration", action="store_true", help="exclusion rule: flag recordings without their own camera calibration")
+    b.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
+    b.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error")
+    b.add_argument("--no-video", action="store_true", help="skip validation.mp4 per recording (contact sheet is still written)")
+    b.add_argument("-q", "--quiet", action="store_true")
+    b.set_defaults(func=cmd_batch)
+
     ck = sub.add_parser("check-references", help="check whether reference images can be found (traffic light + advice); HTML report")
     ck.add_argument("folder", help="folder with reference images (jpg/png/webp/...)")
     ck.add_argument("-o", "--output", default="reference_check.html", help="HTML report (default: reference_check.html)")
@@ -251,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
-    if args.cmd in ("map", "screen", "check-references"):
+    if args.cmd in ("map", "screen", "batch", "check-references"):
         from .recording import RecordingError  # noqa: PLC0415
 
         try:

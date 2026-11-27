@@ -61,7 +61,7 @@ try:  # vendored copy (installed plugin)
     from .neon_rim.camera import CameraModel
     from .neon_rim.checker import GOOD, check_file
     from .neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
-    from .neon_rim.config import HEATMAP_PALETTES
+    from .neon_rim.config import HEATMAP_PALETTES, QUALITY_LEVELS
     from .neon_rim.help_texts import DOCS, HELP, help_markdown
     from .neon_rim.localization import LOCALIZED, FrameLocalizer, ReferenceModel
     from .neon_rim.mapping import NOT_PROCESSED, LocalizationTable, map_points
@@ -71,7 +71,7 @@ except ImportError:  # development: neon_rim installed as a package
     from neon_rim.camera import CameraModel
     from neon_rim.checker import GOOD, check_file
     from neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
-    from neon_rim.config import HEATMAP_PALETTES
+    from neon_rim.config import HEATMAP_PALETTES, QUALITY_LEVELS
     from neon_rim.help_texts import DOCS, HELP, help_markdown
     from neon_rim.localization import LOCALIZED, FrameLocalizer, ReferenceModel
     from neon_rim.mapping import NOT_PROCESSED, LocalizationTable, map_points
@@ -87,18 +87,6 @@ IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp)"
 WRAP_CHARS = 40
 
 
-# Speed/accuracy levels: (analyse every n-th frame, analysis resolution, description).
-# Measured on synthetic recordings (docs/testing.md): relative to level 5, the time per
-# recording frame was ~0.6x (4), ~0.3x (3), ~0.22x (2), ~0.07x (1). With fast head motion
-# the median gaze error grew from 0.6 px (5) to ~1.8 px (3), ~3.3 px (2) and ~14 px (1);
-# at 50 % resolution (1) small/distant targets were mostly lost.
-QUALITY_LEVELS = {
-    1: (6, 0.50, "fastest, screening only: every 6th frame at 50 % resolution (~14x faster; imprecise with head movement, misses small/distant targets)"),
-    2: (3, 0.75, "fast: every 3rd frame at 75 % resolution (~4.5x faster; less precise with fast head movement)"),
-    3: (2, 0.75, "balanced: every 2nd frame at 75 % resolution (~3x faster)"),
-    4: (1, 0.75, "accurate: every frame at 75 % resolution (~1.6x faster; some small/distant targets lost)"),
-    5: (1, 1.00, "most accurate: every frame at full resolution (recommended for final data)"),
-}
 MAX_CORES = max(1, os.cpu_count() or 1)
 
 
