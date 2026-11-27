@@ -387,6 +387,8 @@ Not checked: Pupil Cloud downloads made by Pupil Cloud itself (one folder per re
 large studies (memory is bounded by design - combined CSVs are streamed in chunks, one recording in
 memory at a time - but not measured beyond these recordings); the study report in Safari; a
 `participants.csv` saved by Excel with `;` separators (not supported: comma-separated only).
+Deferred: a real multi-recording study with a participants.csv (only one real recording exists so far;
+the user's manual check of the study report waits until real study data is available).
 
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
