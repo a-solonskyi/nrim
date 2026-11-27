@@ -219,6 +219,28 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   frames and all 9 found images (or an explicit list of what was lost). Benchmarks run one at a time
   (timings are invalid when several jobs share the CPU).
 * Size: M. Model: Fable 5.2, xhigh.
+* **Done 2026-11-27** (`docs/testing.md` 1k) for `neon-rim screen`: the default is now fast, coarse-to-fine
+  (candidate 1: every 12th frame, then every 3rd frame around frames where an image was found or nearly
+  found, >= 8 inliers - the smallest value that fewer than 1 % of the not-found image x frame pairs reach)
+  plus matching by one matrix product (candidate 3: the brute-force matches up to rounding, 10x faster
+  alone); `--exhaustive` gives the v0.4 results (identical CSVs, tested); `--skip-unworn` is opt-in
+  (candidate 4). Frames not compared with an image are reported as *not analysed* (new columns, mode in
+  the report header and `screening_meta.json`). Acceptance on a slice of p004 (frames 5970-10650, all 40
+  images; 5 of the 9 found images, 34 found pairs): **30x faster** (1,479 s -> 50 / 49 s), 33 of 34 pairs
+  kept (lost: ...764 at frame 6111, an isolated detection), all 5 images, no new detections, homographies
+  identical, per-image gaze samples and fixations identical. The whole p004 in the new mode: 5.5 min
+  instead of 3 h 13 min, all 9 images, 59 of 60 pairs. Deviations: the full-length acceptance run was
+  replaced by the slice (agreed); **pre-selection (candidate 2) measured and not kept** (alone 4.3x with
+  one pair lost, but on top of coarse-to-fine 5 of 34 pairs lost); **skip-unworn kept opt-in below the
+  1.2x rule** (1.00x on the slice, where the headset was worn throughout; 1.07x on cat_study); FLANN
+  replaced by the exact matrix product (FLANN lost a borderline frame); acceptance 7 compared with v0.4.0
+  on the same synthetic data, because the documented 8.9 / 28 px are not reproduced by v0.4.0 here
+  (13.5 / 39.9 px; the new mode is identical to v0.4.0). The user accepted dropping pre-selection, keeping
+  skip-unworn opt-in and this reading of acceptance 7 (2026-11-27). After viewing the p004 report the user asked
+  for a table of facts at the top, collapsible sections, a wider overview table and a FAQ of terminal commands:
+  done (`docs/testing.md` 1k, *Report layout*). **Deferred:** candidate 5 (plugin button "Screen
+  folder of images"); faster matching for `neon-rim map` / `batch` (`pipeline.localize_frames`
+  unchanged) - the matrix product would help there too.
 
 ---
 

@@ -138,3 +138,24 @@ def test_similarity_undefined_on_untextured_reference_cells(localizer):
     ref = localizer.ref
     assert not ref.grid_textured[0, :].any() and not ref.grid_textured[:, 0].any()  # border ring excluded
     assert (~ref.grid_textured[1:-1, 1:-1]).any()
+
+
+@pytest.mark.parametrize("case", ["frontal", "small_distant", "background_only"])
+def test_blas_matching_equals_brute_force(poster, backdrop, pinhole_camera, case):
+    """The matrix-product matcher of `neon-rim screen` finds exactly OpenCV's brute-force pairs, so the result is identical."""
+    ref = ReferenceModel(poster)
+    bf, blas = FrameLocalizer(ref, pinhole_camera), FrameLocalizer(ref, pinhole_camera, blas=True)
+    H = {name: h for name, h, _ in KNOWN}.get(case)
+    gray = cv2.cvtColor(warp_into_scene(poster, backdrop, H) if H is not None else cv2.resize(backdrop, (1000, 800)), cv2.COLOR_BGR2GRAY)
+    feats = bf.detect(gray)
+    pairs_bf = bf._match(bf._tools()[1], feats.descriptors)
+    assert len(pairs_bf) > 0 and np.array_equal(blas._match_blas(feats.descriptors), pairs_bf)
+    a, b = bf.localize_features(gray, feats), blas.localize_features(gray, feats)
+    assert (a.status, a.n_matches, a.n_inliers) == (b.status, b.n_matches, b.n_inliers)
+    assert (a.H_scene_to_ref is None and b.H_scene_to_ref is None) or np.array_equal(a.H_scene_to_ref, b.H_scene_to_ref)
+
+
+def test_blas_matching_needs_root_sift(poster, pinhole_camera):
+    """Without RootSIFT the descriptors are not unit length (distance != 2 - 2 x dot product): brute force is used."""
+    cfg = LocalizerConfig(root_sift=False)
+    assert not FrameLocalizer(ReferenceModel(poster, cfg), pinhole_camera, cfg, blas=True).blas

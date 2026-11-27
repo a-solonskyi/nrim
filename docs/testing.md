@@ -390,6 +390,212 @@ memory at a time - but not measured beyond these recordings); the study report i
 Deferred: a real multi-recording study with a participants.csv (only one real recording exists so far;
 the user's manual check of the study report waits until real study data is available).
 
+## 1k. Faster screening (development plan 3, 2026-11-27)
+
+Changes (`src/neon_rim/batch.py`, `localization.py`, `cli.py`; definitions in `docs/output_format.md`,
+section "Screening"): `neon-rim screen` is **fast by default**: *coarse-to-fine* (every 12th frame with
+every image, then every 3rd frame within 12 frames of each frame where an image was found or nearly
+found, >= 8 inliers, for that image, until no new ones; `--coarse-step`, `--near-hit`) and feature
+matching by **one matrix product** (`FrameLocalizer(blas=True)`: the brute-force matches up to
+floating-point rounding). `--exhaustive` turns every speed-up off (v0.4 behaviour, identical CSVs);
+`--skip-unworn` is opt-in. Frames never compared with an image are *not analysed* (own column), never
+"not found"; the fast mode's summary has explicit denominators and the report header states the mode.
+`neon-rim batch`, `pipeline.localize_frames` and the plugin are unchanged. Benchmark script:
+`benchmarks/screening_benchmark.py` (`decode`, `run`, `votes`, `simulate`, `compare`; outputs in the
+git-ignored `results/screening_bench/`).
+
+**Test data.** The full-length p004 acceptance run of the plan was replaced by a **slice of p004**:
+`--start-ns 1794392925896409559 --end-ns 1794393127465393559` = scene frames 5970-10650
+(04:17.2-07:38.7, 3 min 22 s, 4,681 frames; 1,561 grid frames at every 3rd frame, same grid as the
+2026-11-19 run), all 40 images of `../reference studies/p004_references`. It contains 5 of the 9 images
+found on 2026-11-19, in 34 image x frame pairs: ...764 (8 frames), ...778 (2), ...759 (8), ...756 (12),
+...755 (4); not in it: ...783, ...785, ...757, ...690. Development data: `../reference studies/cat_study`
+with `cat.jpg` (one image; cannot judge pre-selection). Recordings were only read (check at the end).
+
+**Machine and protocol.** Apple M3 Pro, 11 cores (5 performance + 6 efficiency), 18 GB, on mains
+power; Python 3.13.3, OpenCV 5.1.0, NumPy 2.5.5 (Accelerate BLAS); neon-rim 0.4.0 (baseline: commit
+f24c70f, a frozen copy; all other runs: f24c70f + this change); `--workers 8`; one job at a time. The
+user's desktop applications stayed open (browser, Finder: about one core; load average 4-20 during the
+runs). Time = `screening_seconds` (frame analysis incl. decoding) and wall time of the whole call.
+
+**Lower bound and baseline.** Decoding the slice exactly as the screening reads it (4,681 frames, every
+3rd converted to grey), no matching: **2.8 s**. Baseline (v0.4.0 code, step 3, scale 0.5):
+**1,478.6 s** screening (24.6 min), wall 1,480.8 s = 0.95 s per grid frame (2026-11-19: 1.14 s per
+analysed frame, v0.3.0). Profile of single frames: matching is ~99 % of the time (3.9-6.4 s per frame
+on one core for 40 images; SIFT 70-90 ms; homography estimation 27 ms). The baseline equals the
+2026-11-19 file restricted to frames 5970-10650: the same 34 pairs with the same inliers, no difference.
+
+**Candidates, each alone and combined** (slice, against the baseline; pairs = image x grid frame;
+"found pairs" of 34, "images" of 5; homography difference = largest distance of the 4 projected image
+corners on the shared found pairs):
+
+| variant | screening [s] | wall [s] | speed-up | found pairs kept | images | new on grid | homography diff [px] | pairs compared | frames with SIFT |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline (v0.4.0) | 1,478.6 | 1,480.8 | 1.00x | 34 | 5 | - | - | 62,440 (100 %) | 1,561 |
+| 1 coarse-to-fine (coarse step 12, near hit 8), brute force | 418.0 | 420.4 | 3.54x | 33 (lost ...764 at 6111, 31 inliers) | 5 | 0 | 0.000 | 15,844 (25.4 %) | 532 |
+| 2 pre-selection (8 of 40 images per frame), brute force | 342.1 | 344.5 | 4.32x | 33 (lost ...764 at 6189, 32 inliers) | 5 | 0 | 0.000 | 12,488 (20.0 %) | 1,561 |
+| 3 matching by matrix product | 145.6 | 147.9 | 10.16x | 34 | 5 | 0 | 0.000 | 62,440 | 1,561 |
+| 4 skip unworn, brute force | 1,430.4 | 1,432.6 | 1.03x (noise: 0 frames skipped) | 34 | 5 | 0 | 0.000 | 62,440 | 1,561 |
+| `--exhaustive`, new code | 1,524.3 | 1,526.5 | 0.97x | 34 | 5 | 0 | 0.000 | 62,440 | 1,561 |
+| **1 + 3 = new default**, run 1 | **50.2** | 52.7 | **29.45x** | 33 (6111) | 5 | 0 | 0.000 | 15,844 (25.4 %) | 532 |
+| **1 + 3 = new default**, run 2 | **48.5** | 50.8 | **30.49x** | 33 (6111) | 5 | 0 | 0.000 | 15,844 | 532 |
+| 2 + 3 | 61.9 | 64.4 | 23.89x | 33 (6189) | 5 | 0 | 0.000 | 12,488 | 1,561 |
+| 1 + 2 + 3 | 25.8 | 28.0 | 57.31x | **29 (85.3 %)**: ...764 at 5979, 6111, 6216, 6219, 6225 | 5 | 0 | 0.000 | 3,291 | 491 |
+
+* **1 coarse-to-fine: kept.** The one lost pair is an isolated detection: ...764 at frame 6111 has 31
+  inliers, the grid frames next to it 0 and 6, both coarse frames around it (6102, 6114) 6. Even a
+  coarse step of 6 or 9 loses it (replay, see below).
+* **2 pre-selection: measured, not kept** (accepted by the user, 2026-11-27).
+  Votes: every scene feature whose nearest neighbour among
+  every 8th feature of all 40 images passes the ratio test votes for that image; the 8 images with most
+  votes are compared (8 = the smallest number that kept all but one found pair in the replay). Alone it
+  pays off (4.3x, one pair lost), but it ranks *nearly found* images poorly (113 near-hit pairs: only 77
+  among the 8 with most votes, worst rank 38 of 40), so on top of coarse-to-fine the coarse pass misses
+  their seeds: 5 pairs lost at every k from 2 to 10 (replay; measured for k = 8), failing acceptance 2.
+  As an alternative to coarse-to-fine (2 + 3) it is slower than 1 + 3 and loses as much. Its code was
+  removed; the replay can be re-run (`votes`, `simulate`). The synthetic test "pre-selection keeps the
+  present reference among 40" passed (8 of 40, matrix-product matching) and was removed with the code.
+* **3 matching by matrix product: kept.** With unit-length RootSIFT descriptors the squared distance is
+  2 - 2 x dot product, so one matrix product (Apple's Accelerate BLAS through NumPy) gives every
+  distance; ratio test and mutual check as before. On all 62,440 pairs: every status identical; 9 pairs
+  (0.014 %) differ by 1-6 inliers, all noise pairs with at most 6 inliers (floating-point rounding flips
+  a ratio test right at 0.8); no found pair, no near hit (>= 8) changed. FLANN (the plan's suggestion)
+  was tried first on 6 frames x 40 images: only ~3x faster and +-9 inliers, losing a borderline frame
+  (27 -> 23 inliers), so not pursued. Fewer scene keypoints were not tried (they cost borderline frames
+  by design, and matching was no longer the bottleneck).
+* **4 skip unworn: kept opt-in as specified, although it does not reach 1.2x** (confirmed by the user,
+  2026-11-27). The headset was
+  worn throughout the slice (0 of 40,274 gaze samples with worn < 0.5), so nothing is skipped (0 of
+  1,561 frames) and the run repeats the baseline's work; its 1.03x is run-to-run noise (three
+  brute-force runs with identical work took 1,430-1,524 s, +-3 %). On cat_study (5.3 % of samples
+  unworn): 59 of 1,687 grid frames skipped (3.5 %), 1.07x. Its gain equals the share of frames with the
+  headset off. Blinks
+  were not included: 6.0 % of the slice's samples, so at most 1.06x, and frames in blinks still show the
+  images (skipping them would lose detections).
+
+**How the near-hit threshold was chosen** (`simulate`: the baseline's own results replayed through the
+screening's scheduler `_coarse_to_fine`; the replay predicted every measured result above exactly). The
+62,406 not-found pairs of the slice have median 4 inliers, 90th percentile 6, 99th 7, 99.9th 10, max 29.
+**8 is the smallest threshold that fewer than 1 % of them reach** (0.18 %; 7: 1.32 %):
+
+| near hit (inliers) | not-found pairs reaching it | pairs compared | frames with SIFT | found pairs lost (coarse step 12) |
+|---|---|---|---|---|
+| 6 | 10.21 % | 41.9 % | 1,558 | 0 |
+| 7 | 1.32 % | 27.0 % | 1,049 | 1 (...764 at 6111) |
+| **8** | **0.18 %** | **25.4 %** | **532** | **1 (...764 at 6111)** |
+| 9 | 0.13 % | 25.3 % | 474 | 4 |
+| 10 | 0.10 % | 25.3 % | 462 | 5 |
+| 15 | 0.04 % | 25.2 % | 436 | 9 (incl. both frames of ...778) |
+| 19 | 0.03 % | 25.1 % | 430 | 12 |
+
+Coarse step 6 or 9 with near hit 8 also loses 6111 (50.2 % / 33.6 % of the pairs compared). The threshold
+was chosen on the same slice that is used for acceptance (only one labelled data set exists).
+**Guarantee of coarse-to-fine:** any visibility of at least 12 consecutive frames (0.52 s at p004's
+23.2 fps, 0.4 s at 30 fps) contains a coarse frame; the image is analysed on every grid frame around it
+if that coarse frame finds or nearly finds it. Shorter visibility, or a single detection whose
+neighbouring coarse frames see < 8 consistent matches (6111 above), can be missed.
+
+**Acceptance (new default = 1 + 3, against the slice baseline):**
+
+1. Speed: **29.45x and 30.49x** (`screening_seconds` 50.2 and 48.5 s vs. 1,478.6 s; wall 28.1x and
+   29.2x). Required >= 4x: **met**.
+2. Found frames: **33 of 34 pairs (97.1 %)** on the baseline's grid frames; lost: ...764 at frame 6111
+   (baseline 31 inliers; not analysed). Required >= 95 % (at most 1 lost): **met**.
+3. Images: **all 5** found: **met**.
+4. New detections on the baseline grid: **none**. Frames found off the grid: none (refinement uses the
+   same grid), so there was nothing to inspect: **met**.
+5. Same answer on shared frames: homography difference on all 33 shared pairs **0.000 px** (median and
+   max): **met**.
+6. Per image (baseline | new): identical except ...764 (one frame fewer). Fixations on image equal, gaze
+   samples on image identical (0.0 % change); gaze sync stays "nearest grid frame within 85 ms" (the
+   step-3 tolerance; not mapped if that frame was not analysed): **met**.
+
+   | image | frames found | first seen | last seen | visible [s] | gaze samples on image | fixations on image |
+   |---|---|---|---|---|---|---|
+   | ...755 | 4 \| 4 | 07:34.2 \| 07:34.2 | 07:34.7 \| 07:34.7 | 0.5 \| 0.5 | 0 \| 0 | 0 \| 0 |
+   | ...756 | 12 \| 12 | 07:30.8 \| 07:30.8 | 07:33.0 \| 07:33.0 | 2.2 \| 2.2 | 241 \| 241 | 4 \| 4 |
+   | ...759 | 8 \| 8 | 07:30.3 \| 07:30.3 | 07:32.3 \| 07:32.3 | 1.9 \| 1.9 | 185 \| 185 | 6 \| 6 |
+   | ...764 | 8 \| 7 | 04:17.5 \| 04:17.5 | 04:28.3 \| 04:28.3 | 2.1 \| 1.9 | 70 \| 70 | 3 \| 3 |
+   | ...778 | 2 \| 2 | 06:52.5 \| 06:52.5 | 06:52.7 \| 06:52.7 | 0.3 \| 0.3 | 51 \| 51 | 2 \| 2 |
+
+7. Synthetic recording (`tests/test_batch.py`: the test recording with 40 images, the present one and 39
+   absent): present image found in 34 of 40 grid frames in both modes, the 39 others never. Screening
+   gaze error vs. ground truth, new default = exhaustive = v0.4.0: **median 13.49 px, p95 39.90 px**
+   (OpenCV 5.1; 13.36 / 38.10 px with OpenCV 4.13). **Not met as written:** the documented "today"
+   (median 8.9 px, p95 28 px; v0.3.0 on another machine) is not reproduced by the unchanged v0.4.0 code on
+   this recording (above) nor on the 8-s benchmark recording (7.71 / 20.22 px). No threshold was
+   changed in its place: the test now requires the new default to be within 10 % of the exhaustive mode
+   (= v0.4.0, golden test) on the same data, and the two are identical. Accepted by the user (2026-11-27).
+8. Projection to the whole p004 (**estimate**): per grid frame in the reference-free part of the slice
+   (frames 6300-9450: 28.3 s for 1,051 grid frames) 0.0269 s x 10,216 grid frames = 275 s; plus the
+   refinement around the 60 found pairs of 2026-11-19 (slice: 6.0 s for 34 pairs) ~11 s; plus decoding in
+   the refinement rounds (each decodes its whole span, ~12 s per round on 21 min, ~6 rounds) ~70 s:
+   **about 6 min instead of 3 h 13 min** (~32x). Measured afterwards (below): 5.5 min.
+
+**Extra check: the whole p004 recording** in the new default mode (not part of the slice protocol; the
+reference is the 2026-11-19 file of v0.3.0, which equals v0.4.0 on the slice): **331.7 s (5.5 min)**
+screening, wall 334.7 s, vs. 3 h 13 min (11,603 s) = 35x. **All 9 images found**, 59 of 60 pairs (98.3 %);
+the only lost pair is again ...764 at 6111; no new pairs; inliers identical on the 59 shared pairs;
+per image identical gaze samples and fixations (...764: 9 -> 8 frames, visible 2.2 -> 2.1 s). The
+single-frame ...757 (25 inliers) and the two-frame ...690 were found. 3,128 of 10,216 grid frames were
+analysed; the refinement rounds 3-6 took ~13 s each for 2-10 frames (decoding their whole span; marked
+as a shortcut in `batch.py`). Re-run with the final code through the CLI (`neon-rim screen ... --workers 8`,
+default options): the three CSVs byte-identical, 5.6 min; the report text differs only in the run time and
+the footer wording.
+
+**cat_study (development data, one image, 1,687 grid frames, whole recording):** baseline 53.0 s;
+coarse-to-fine 23.6 s (2.25x); matrix product 26.4 s (2.01x); skip unworn 49.7 s (1.07x, 59 frames
+skipped, none with the cat); new default 13.8 s (3.84x). Every variant: 126 of 126 found frames,
+homography difference 0.000 px, identical per-image summary (01:45.5-02:35.4, 13.6 s visible, 2,284 gaze
+samples, 47 fixations). With one image SIFT detection weighs more, so the gains are smaller than with 40.
+
+**Synthetic tests** (`tests/test_batch.py`, `tests/test_localization.py`):
+
+| check | test | result |
+|---|---|---|
+| `--exhaustive` output = v0.4.0 | `test_exhaustive_output_equals_v040`: the three CSVs byte-for-byte against v0.4.0's output on the same synthetic recording, stored per OpenCV version (`tests/data/screen_v040/opencv-5.1`, `opencv-4.13`: the synthetic video and SIFT differ between versions; the path of the unreadable image is stored as `REFS`) | passed in both environments. Real data: `--exhaustive` with the new code on the slice (40 images) writes CSVs byte-identical to the v0.4.0 baseline's |
+| short visibility, near hit | `test_coarse_to_fine_finds_short_visibility_via_near_hit` (scheduler with a table of results): an image found only in 2 grid frames between two coarse frames is found via the near hit at the coarse frame next to it; the region grows around new detections, for that image only; an image found in 2 grid frames with no (near) hit on its coarse frames is never analysed; no pair twice | passed |
+| denominators | `test_unanalysed_frames_are_not_counted_as_not_found`: grid = analysed + not analysed for every image, `found [% of grid frames]` = found / grid, no `found [% of analysed frames]` in the fast mode, absent images have frames not analysed, report header without "every 3rd frame at" and with "not analysed"; the fast mode's found frames and gaze CSVs equal the exhaustive mode's on the synthetic recording | passed |
+| skip unworn | `test_skip_unworn_skips_only_unworn_frames` (copy of the synthetic Cloud recording, headset off for 1 s): skipped frames lie in that second (bounds from the gaze-to-frame assignment), counted in `frames skipped (not worn)`, neither analysed nor not found; only found frames inside that second are missing | passed |
+| acceptance 7 | `test_default_mode_with_40_references` | passed (see 7.) |
+| CLI | `test_coarse_step_must_be_a_multiple_of_step` (`--coarse-step 10` with step 3: exit 2, nothing written) | passed |
+| matrix-product matching | `test_blas_matching_equals_brute_force` (frontal, small/distant, background only): pairs, status, inliers and homography identical to brute force; `test_blas_matching_needs_root_sift` | passed; dropping the mutual check makes all three cases fail (checked) |
+
+| suite | command | result |
+|---|---|---|
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **139 passed** (5 min 01 s; final code incl. the report layout) |
+| full suite, project `.venv` | `pytest` | 121 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) (2 min 12 s; final code incl. the report layout) |
+
+Recording folders unchanged: `cat_study` (44 files), the p004 recording (44 files, its `.neon_player/`
+included) and `p004_references` (41 files) have the same file list, sizes and modification times after
+all runs as before the first one; nothing in them is newer than the first snapshot.
+
+**Report layout (2026-11-27, after the user viewed the p004 report in the browser):** the overview table
+was cut off on the right (11 columns in the 1,180-px text column, scrolled sideways) and the header line was
+hard to read. Changes in `report.html`: a table of facts at the top (recording, duration, images found as
+"9 of 40", frames analysed, method, screening time); every section can be collapsed (`<details open>`: the
+browser's arrow next to the heading; also *How to read this*, now a bulleted list); the overview table may
+be wider than the text column (up to 1,600 px; its headers wrap in narrow windows); under *Settings* a FAQ of
+terminal commands with this run's paths (how to run them, `neon-rim map` / `--full`, `--exhaustive` on the
+same frames and window, `check-references`, `--start-event` / `--start-ns`, `--skip-unworn`, `--workers` /
+`--step`, where the CSVs are explained).
+
+| check | test / method | result |
+|---|---|---|
+| table of facts | `test_report_header_is_a_table_of_facts` (fast and exhaustive mode) | passed; failed before the change |
+| collapsible sections | `test_report_sections_can_be_collapsed` | passed; failed before the change |
+| FAQ | `test_report_settings_explain_terminal_commands` (paths of this run; the exhaustive mode's FAQ does not offer `--exhaustive`); `test_report_suggests_the_exhaustive_run_on_the_same_frames` (`--step 6` and the window carried over) | passed; the first failed before the change, the second when the carry-over was removed (checked) |
+| table fits the window | headless Chrome on the p004 report (40 images) and on cat_study, windows 1,024 / 1,280 / 1,440 / 1,920 / 2,440 px wide: sideways overflow of the table and of the page (`scrollWidth - clientWidth`) | 0 px at every width; the p004 table's natural width is 1,577 px (hence the 1,600-px cap); screenshots inspected (dark theme) |
+| same results | p004 re-run with the new layout (CLI, default mode, 5.4 min) | the three CSVs byte-identical to the previous run; recording folders unchanged |
+
+Not checked: the new report layout viewed by the user (the first fast-mode report was viewed in the
+browser and led to the layout changes above); a recording with long unworn periods (none available: skip-unworn's benefit is not
+measured where it would matter); Pupil Cloud-format recordings on real data (only native); other
+machines - the matrix product's gain depends on the BLAS (Apple Accelerate here; untested with OpenBLAS
+on Linux/Windows); `--full` together with the fast mode on real data. Not done (follow-ups): the same
+matrix-product matching for `neon-rim map` / `batch` (out of scope here); decoding only around the
+frames a refinement round needs; candidate 5 (plugin button "Screen folder of images") deferred.
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

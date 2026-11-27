@@ -128,15 +128,22 @@ def cmd_frame(args) -> int:
 
 
 def cmd_screen(args) -> int:
-    from .batch import screen  # noqa: PLC0415
+    from .batch import EXHAUSTIVE, screen  # noqa: PLC0415
 
     window = None
     if args.start_ns is not None or args.end_ns is not None:
         window = (args.start_ns if args.start_ns is not None else -(2**62), args.end_ns if args.end_ns is not None else 2**62)
+    speed = {k: v for k, v in (("coarse_step", args.coarse_step), ("near_hit", args.near_hit)) if v is not None}
+    if args.skip_unworn:
+        speed["skip_unworn"] = True
+    if args.exhaustive:
+        if speed:
+            raise ValueError("--exhaustive turns every speed-up off; do not combine it with --coarse-step, --near-hit or --skip-unworn")
+        speed = EXHAUSTIVE
     meta = screen(args.recording, args.references, args.output, step=args.step, scene_scale=args.scene_scale,
                   window=window, start_event=args.start_event, end_event=args.end_event, workers=args.workers,
                   full_min_frames=args.full, missing_calibration=args.missing_calibration,
-                  progress=None if args.quiet else _progress_printer())
+                  progress=None if args.quiet else _progress_printer(), **speed)
     print(f"analysed {meta['frames_analysed']:,} frames for {meta['n_references']} reference images in "
           f"{meta['total_seconds'] / 60:.1f} min")
     print(f"report: {Path(args.output) / 'report.html'}")
@@ -245,6 +252,14 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--start-event"); sc.add_argument("--end-event")
     sc.add_argument("--start-ns", type=int); sc.add_argument("--end-ns", type=int)
     sc.add_argument("--full", type=int, metavar="N", help="also run the full mapping for images found in >= N analysed frames")
+    sc.add_argument("--coarse-step", type=int, metavar="N",
+                    help="coarse-to-fine: compare every N-th frame with every image first, then every --step-th frame around "
+                         "frames where an image was found or nearly found (default 12; a multiple of --step)")
+    sc.add_argument("--near-hit", type=int, metavar="INLIERS", help="'nearly found' threshold that starts the refinement (default 8)")
+    sc.add_argument("--skip-unworn", action="store_true",
+                    help="skip frames while the headset is not worn (opt-in; changes the results; reported as skipped)")
+    sc.add_argument("--exhaustive", action="store_true",
+                    help="every speed-up off: compare every --step-th frame with every image (as up to v0.4; slow)")
     sc.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error")
     sc.add_argument("--workers", type=int)
     sc.add_argument("-q", "--quiet", action="store_true")

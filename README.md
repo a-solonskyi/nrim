@@ -103,7 +103,8 @@ neon-rim map path/to/recording reference.png -o results/P01
 neon-rim map path/to/recording reference.png -o results/P01 --start-event stim.on --end-event stim.off
 
 # search one recording for MANY reference images at once -> results/screening/report.html
-# (every 3rd frame at half resolution; approximate, for finding where images appear)
+# (half resolution; coarse-to-fine: every 12th frame, then every 3rd frame around detections;
+#  approximate, for finding where images appear; --exhaustive compares every 3rd frame with every image)
 neon-rim screen path/to/recording "path/to/reference image folder" -o results/screening
 
 # a whole study: every recording below a folder x every reference image -> results/study/report.html

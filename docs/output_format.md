@@ -143,6 +143,81 @@ Below the table one card per image: verdict, advice, the image and its texture m
 features, red = too plain to detect). "Found" in the simulation means localized by the mapper's own
 localizer with every corner within 5 % of the apparent size of the true position.
 
+## Screening (`neon-rim screen RECORDING FOLDER -o OUT`)
+
+Which of many images (a folder) appear in a recording, when, and roughly how much gaze fell on them
+(`src/neon_rim/batch.py`). Every `--step`-th scene frame of the window (default 3) is a *grid frame*,
+analysed at `--scene-scale` (default 0.5). Two modes:
+
+* **fast** (default since v0.5, development plan item 3; measured in `docs/testing.md` 1k):
+  *coarse-to-fine*: every `--coarse-step`-th frame (default 12) is compared with every image; then,
+  for each image found or *nearly found* (at least `--near-hit` consistent matches, default 8:
+  fewer than 1 % of the image x frame pairs without the image reach it) in a frame, the grid frames
+  less than `--coarse-step` frames away are compared with that image, repeatedly, until there are
+  no new (near) detections. Features are matched by one matrix product: the matches of the
+  brute force of the exhaustive mode up to floating-point rounding, ~10x faster.
+  **Guarantee:** an image in view for at least `--coarse-step` consecutive frames (12 frames =
+  0.4 s at 30 fps, 0.52 s at 23 fps) always has a coarse frame in that time; it is then analysed
+  on every grid frame around it if that coarse frame finds or nearly finds it. Shorter visibility,
+  and a single isolated detection whose neighbouring coarse frames see too little of the image, can
+  be missed. `--skip-unworn` (opt-in) additionally skips grid frames whose gaze samples all have
+  *worn* < 0.5.
+* **exhaustive** (`--exhaustive`, the behaviour up to v0.4): every grid frame is compared with every
+  image, brute-force matching. The CSV files are identical to those of v0.4 (`tests/test_batch.py`).
+
+A grid frame that was not compared with an image is **not analysed** for that image - never counted
+as "not found". Gaze is mapped through the nearest grid frame within half a grid interval + 20 ms
+(85 ms at every 3rd frame of a 23 fps video); if that frame was not analysed, or the image was not
+found in it, the sample is not mapped.
+
+| file | content |
+|---|---|
+| `report.html` | table of facts (recording, duration, images found, frames analysed, method incl. the mode, screening time), overview table, one card per found image (timeline, best-matching frame, gaze heatmap, `neon-rim map` command), list of images not found, settings with a FAQ of terminal commands (with this run's paths); every section can be collapsed |
+| `screening_summary.csv` | one row per image (columns below) |
+| `screening_found_frames.csv` | one row per image x grid frame in which it was found: `reference`, `scene frame index`, `timestamp [ns]`, `inliers` |
+| `screening_gaze.csv` | one row per image x gaze sample mapped through a frame in which the image was found: `reference`, `timestamp [ns]`, `gaze position in reference image x/y [px]`, `gaze detected in reference image` (inside the image area) |
+| `screening_meta.json` | settings, mode, counts and times (keys below) |
+
+`screening_summary.csv`, both modes:
+
+| column | meaning |
+|---|---|
+| `reference`, `file`, `note` | image name (file name without extension), file, why it could not be used (empty if it could) |
+| `frames analysed` | grid frames compared with this image (exhaustive: all grid frames) |
+| `frames found` | grid frames in which the image was found (localized) |
+| `first seen [mm:ss]`, `last seen [mm:ss]` | first found frame, and last found frame + one grid interval (time from the first scene frame) |
+| `visible time approx [s]` | found frames less than 1 s apart form one interval, extended by one grid interval at its end; sum of the intervals |
+| `gaze samples on image`, `gaze dwell approx [s]` | mapped gaze samples inside the image area, and their number x the median gaze sample interval |
+| `fixations on image`, `fixation time on image [s]` | fixations with >= 50 % of their mapped samples inside the image, and their total duration |
+| `max inliers` | most consistent matches in any analysed frame (25 needed to be found) |
+| `median inliers when found`, `reference features` | median consistent matches over the found frames; SIFT features of the image |
+
+Exhaustive mode only (the column set of v0.4):
+
+| column | meaning |
+|---|---|
+| `found [% of analysed frames]` | `frames found` / `frames analysed` x 100 (every grid frame is analysed) |
+
+Fast mode only - with coarse-to-fine the analysed frames cluster around detections, so a share of
+the analysed frames would not estimate how long an image was in view; the denominators are explicit:
+
+| column | meaning |
+|---|---|
+| `grid frames` | every `--step`-th frame of the window (= `frames analysed` of the exhaustive mode) |
+| `frames not analysed` | grid frames never compared with this image (coarse-to-fine: far from any (near) detection of it) - not checked, **not** "not found" |
+| `frames skipped (not worn)` | only with `--skip-unworn`: grid frames skipped because the headset was not worn (all their gaze samples have worn < 0.5); the same for every image |
+| `found [% of grid frames]` | `frames found` / `grid frames` x 100: the share of the window in which the image was found; frames not analysed are in the denominator, so this is the exhaustive value or less |
+
+`grid frames` = `frames analysed` + `frames not analysed` (+ `frames skipped (not worn)`).
+
+`screening_meta.json` keys: `mode` (`exhaustive` / `fast`), `step`, `scene_scale`, `coarse_step`
+(null = off), `near_hit_inliers`, `matching` (`bf` = OpenCV brute force, `blas` = matrix product: the same
+matches up to floating-point rounding), `skip_unworn`, `frames_in_window`, `grid_frames`, `frames_analysed`
+(grid frames compared with at least one image), `frames_skipped_not_worn`, `comparisons` (image x
+grid frame pairs compared), `rounds` (per pass: grid frames, comparisons, seconds), `frame_interval_ms`
+(median), `gaze_sync`, `screening_seconds` (matching, incl. decoding), `total_seconds`, plus
+recording, references, version and warnings.
+
 ## Study (`neon-rim batch`)
 
 ```bash

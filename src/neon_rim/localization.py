@@ -245,13 +245,16 @@ class FrameLocalizer:
     """Localizes a :class:`ReferenceModel` in scene frames of a given camera.
 
     Instances are safe to use from several threads (OpenCV detectors/matchers are
-    created per thread).
+    created per thread). ``blas=True``: match with one matrix product instead of OpenCV's
+    brute force (~10x faster with 40 references; needs RootSIFT). The pairs are the same up to
+    floating-point rounding, which can flip a ratio test right at its threshold.
     """
 
-    def __init__(self, reference: ReferenceModel, camera: CameraModel, cfg: LocalizerConfig | None = None):
+    def __init__(self, reference: ReferenceModel, camera: CameraModel, cfg: LocalizerConfig | None = None, blas: bool = False):
         self.ref = reference
         self.camera = camera
         self.cfg = cfg or reference.cfg
+        self.blas = blas and self.cfg.root_sift  # 2 - 2 x dot product is the squared distance only for unit-length descriptors
         self._tls = threading.local()
         self._ref_area = float(reference.width * reference.height)
 
@@ -280,6 +283,27 @@ class FrameLocalizer:
                 best_ref[m.queryIdx] = m.trainIdx
             pairs = pairs[best_ref[pairs[:, 1]] == pairs[:, 0]]
         else:  # enforce one-to-one matches: keep the first reference feature per scene feature
+            _, first = np.unique(pairs[:, 1], return_index=True)
+            pairs = pairs[np.sort(first)]
+        return pairs
+
+    def _match_blas(self, scene_desc: np.ndarray) -> np.ndarray:
+        """The pairs of :meth:`_match` (ratio test, mutual check) from one matrix product (BLAS)."""
+        if len(self.ref.desc) < 2 or len(scene_desc) < 2:
+            return np.zeros((0, 2), dtype=np.int64)
+        sim = self.ref.desc @ scene_desc.T  # cosine similarity of unit-length (RootSIFT) descriptors
+        rows = np.arange(len(sim))
+        best = sim.argmax(axis=1)  # nearest and second-nearest scene feature per reference feature
+        s1 = sim[rows, best]
+        sim[rows, best] = -np.inf
+        s2 = sim.max(axis=1)
+        sim[rows, best] = s1
+        d1, d2 = np.maximum(2 - 2 * s1, 0), np.maximum(2 - 2 * s2, 0)  # squared distances
+        keep = np.flatnonzero(d1 < self.cfg.ratio_test**2 * d2)  # Lowe's ratio test on squared distances
+        pairs = np.column_stack((keep, best[keep])).astype(np.int64)
+        if len(pairs) and self.cfg.mutual_check:  # the scene feature's own nearest reference feature must be this one
+            pairs = pairs[sim[:, pairs[:, 1]].argmax(axis=0) == pairs[:, 0]]
+        elif len(pairs):
             _, first = np.unique(pairs[:, 1], return_index=True)
             pairs = pairs[np.sort(first)]
         return pairs
@@ -396,7 +420,7 @@ class FrameLocalizer:
             return res
         pts, desc = feats.points, feats.descriptors
         t1 = time.perf_counter()
-        pairs = self._match(matcher, desc)
+        pairs = self._match_blas(desc) if self.blas else self._match(matcher, desc)
         t2 = time.perf_counter()
         res.timings_ms["match"] = 1e3 * (t2 - t1)
         if len(pairs):
