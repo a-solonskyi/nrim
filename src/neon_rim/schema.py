@@ -189,8 +189,67 @@ _add("batch: data_quality.csv", [
 ])
 
 
-def data_dictionary() -> pd.DataFrame:
-    return pd.DataFrame(_D, columns=["file", "column", "type", "unit", "description"])
+# Exports with tracking (development plan 6): changed descriptions and the extra columns, after the column they follow
+_TRACKING_REASONS = ("tracking_gap_too_long, tracking_too_few_points, tracking_forward_backward_error, tracking_sides_disagree, "
+                     "tracking_implausible_geometry, tracking_photometric_mismatch")
+_TRACKING_DESCRIPTIONS = {
+    ("gaze_mapped.csv", "frame localization status"):
+        "localization result of the assigned frame: localized; tracked (homography from optical-flow tracking that passed "
+        f"every check); a tracking rejection reason ({_TRACKING_REASONS}: the frame lies in a gap between localized frames "
+        "that was not tracked; its own result is 'detection status' in frame_localizations.csv); or the localization "
+        "rejection reason (too_few_keypoints, too_few_matches, no_homography, too_few_inliers, low_inlier_ratio, "
+        "high_reprojection_error, implausible_geometry, low_inlier_coverage, photometric_mismatch, not_processed)",
+    ("frame_localizations.csv", "localization status"):
+        f"localized; tracked; a tracking rejection reason ({_TRACKING_REASONS}); a localization rejection reason; or "
+        "not_processed (outside the window)",
+    ("frame_localizations.csv", "reference image localized"): "TRUE if status is localized (FALSE for tracked frames)",
+    ("frame_localizations.csv", "h11 .. h33"):
+        "homography undistorted scene px -> reference px (row-major); empty unless localized or tracked",
+}
+_TRACKING_COLUMNS = {
+    ("gaze_mapped.csv", "frame localization status"): [
+        ("mapped via tracked frame", "logical (NA if not mapped)", "",
+         "TRUE if a frame used for the mapping (sync 'interpolate': either of the two frames) has status 'tracked'; FALSE if "
+         "mapped through localized frames only; empty if not mapped. The rows with FALSE are mapped exactly as without "
+         "tracking")],
+    ("fixations_mapped.csv", "mapped gaze samples"): [
+        ("tracked gaze samples", "integer", "",
+         "of these, samples mapped via a tracked frame ('mapped via tracked frame'); mapping method centroid: 1 if the "
+         "centroid was mapped via a tracked frame. 0 = the fixation does not depend on tracking")],
+    ("frame_localizations.csv", "localization status"): [
+        ("detection status", "string", "",
+         "result of the frame's own localization: localized, a localization rejection reason or not_processed (= "
+         "'localization status' without tracking)")],
+    ("frame_localizations.csv", "photometric cells"): [
+        ("tracked from frame", "integer", "",
+         "frames where tracking was tried: the localized frame whose points were tracked into this frame (the nearer side "
+         "of the gap); empty otherwise and for tracking_gap_too_long"),
+        ("tracking points", "integer", "",
+         "points tracked into this frame from that frame and consistent with its homography (tracking.min_points, 25, "
+         "needed in every frame of the gap, from both sides)"),
+        ("tracking forward-backward error [px]", "double", "recorded scene px",
+         "median distance by which the points tracked into this frame miss their position in the previous frame when "
+         "tracked back; points above tracking.max_fb_error_px (1 px) are dropped"),
+        ("tracking side disagreement [px]", "double", "reference px",
+         "largest difference, at the reference positions of the tracked points, between the homographies tracked from the "
+         "two sides of the gap in this frame, and of each side at the localized frame on the other side (a scene point "
+         "mapped to the reference by both; at most tracking.max_disagreement_px, 2 px, for tracked frames); empty if the "
+         "gap could not be tracked across"),
+        ("tracking photometric score", "double", "ZNCC",
+         "as 'photometric score', for the tracked homography (at least tracking.min_photometric_score, 0.35, for tracked "
+         "frames); empty if the gap could not be tracked across")],
+}
+
+
+def data_dictionary(tracking: bool = False) -> pd.DataFrame:
+    """All output columns; ``tracking``: as in an export with tracking (extra columns and statuses)."""
+    rows = []
+    for r in _D:
+        key = r[:2]
+        rows.append((*r[:4], _TRACKING_DESCRIPTIONS[key]) if tracking and key in _TRACKING_DESCRIPTIONS else r)
+        if tracking:
+            rows.extend((r[0], *c) for c in _TRACKING_COLUMNS.get(key, ()))
+    return pd.DataFrame(rows, columns=["file", "column", "type", "unit", "description"])
 
 
 def markdown_tables() -> str:

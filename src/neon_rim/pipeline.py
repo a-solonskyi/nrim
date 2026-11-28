@@ -30,7 +30,7 @@ import pandas as pd
 from . import __version__
 from .aoi import aoi_tables, resolve as resolve_aois, save_aois
 from .config import MapperConfig, config_hash
-from .localization import LOCALIZED, REJECTION_REASONS, FrameLocalizer, ReferenceModel, sift_keypoint_offset
+from .localization import LOCALIZED, REJECTION_REASONS, TRACKED, FrameLocalizer, ReferenceModel, sift_keypoint_offset
 from .mapping import (
     MAPPED,
     NOT_PROCESSED,
@@ -41,6 +41,7 @@ from .mapping import (
 )
 from .recording import TS, Recording, RecordingError, load_recording
 from .schema import data_dictionary
+from .tracking import track_gaps
 from .validation import write_validation_outputs
 from .report import write_report
 from .viz import density_to_png16, make_heatmap, render_fixations
@@ -256,7 +257,8 @@ def _versions() -> dict:
 
 def build_summary(rec: Recording, reference: ReferenceModel, reference_path: Path | None, cfg: MapperConfig,
                   table: LocalizationTable, frame_range: tuple[int, int], window: tuple[int, int] | None,
-                  gaze: pd.DataFrame, fixations: pd.DataFrame | None, cache_info: dict, extra: dict) -> dict:
+                  gaze: pd.DataFrame, fixations: pd.DataFrame | None, cache_info: dict, extra: dict,
+                  tracking_info: dict | None = None) -> dict:
     a, b = frame_range
     processed = table.status[a:b]
     n_window = len(processed)
@@ -332,6 +334,14 @@ def build_summary(rec: Recording, reference: ReferenceModel, reference_path: Pat
             "mapped_inside_reference": int((fm & fin).sum()),
             "duration_ms_mapped_inside": float(fixations.loc[fm & fin, "duration [ms]"].sum()),
         }
+    if table.tracking is not None:  # only with tracking, so that exports without it stay as before
+        n_trk = int((processed == TRACKED).sum())
+        summary["localization"].update(frames_tracked=n_trk, coverage_with_tracking=(n_loc + n_trk) / n_proc if n_proc else None,
+                                       tracking=tracking_info)
+        summary["gaze"]["mapped_via_tracked_frame"] = int(gw.loc[mapped, "mapped via tracked frame"].sum())
+        summary["definitions"]["coverage_with_tracking"] = "(localized + tracked frames) / analysed frames in the analysis window"
+        summary["method"] += ("; with tracking: short gaps between localized frames filled by optical-flow tracking where every "
+                              "check passed (frame status 'tracked', gaze column 'mapped via tracked frame')")
     summary.update(extra)
     return summary
 
@@ -374,7 +384,7 @@ def write_outputs(out_dir: Path, rec: Recording, reference_bgr: np.ndarray, refe
         if df is not None:
             _write_csv(df, out_dir / name)
             files[name] = len(df)
-    _write_csv(data_dictionary(), out_dir / "data_dictionary.csv")
+    _write_csv(data_dictionary(tracking=table.tracking is not None), out_dir / "data_dictionary.csv")
     ext = reference_path.suffix.lower() if reference_path and reference_path.suffix.lower() in (".png", ".jpg", ".jpeg") else ".png"
     if reference_path and reference_path.suffix.lower() == ext:
         shutil.copyfile(reference_path, out_dir / f"reference_image{ext}")
@@ -475,6 +485,9 @@ def run(
     table, localizer, cache_info = get_localization(
         rec, ref_model, cfg, frame_range, Path(cache_dir) if cache_dir else None, workers, progress, should_cancel, on_status,
         frame_step)
+    tracking_info = None
+    if cfg.tracking.enabled:  # a copy of the table: the cache keeps the frames' own localizations
+        table, tracking_info = track_gaps(rec, localizer, table, frame_range, cfg.tracking, should_cancel=should_cancel, progress=progress)
     cfg = mapping_config_for_step(cfg, frame_step, rec.frame_timestamps_ns)
     if progress:
         progress("mapping gaze", 0.0)
@@ -501,7 +514,7 @@ def run(
         "aois": aoi_info,
         "outputs": outputs,
         "timing_seconds": {"total": round(time.perf_counter() - t_start, 2), "outputs": round(time.perf_counter() - t_out, 2)},
-    })
+    }, tracking_info)
     summary["outputs"]["report"] = write_report(out_dir, ref_model.image, gaze, fixations, table.to_frame(rec.recording_id),
                                                 frame_range, summary, cfg.heatmap, aoi_list, aoi_metrics)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=1, default=str))

@@ -30,7 +30,7 @@ def _build_config(args) -> MapperConfig:
     cfg = MapperConfig()
     if args.config:
         cfg = MapperConfig.from_dict(json.loads(Path(args.config).read_text()))
-    loc, mp, hm, ao = cfg.localizer, cfg.mapping, cfg.heatmap, cfg.aoi
+    loc, mp, hm, ao, tr = cfg.localizer, cfg.mapping, cfg.heatmap, cfg.aoi, cfg.tracking
     if args.scene_scale is not None:
         loc = replace(loc, scene_scale=args.scene_scale)
     if args.sync:
@@ -43,7 +43,9 @@ def _build_config(args) -> MapperConfig:
         ao = replace(ao, fixation_rule=args.aoi_rule)
     if args.aoi_margin_px is not None:
         ao = replace(ao, margin_px=args.aoi_margin_px)
-    return MapperConfig(loc, mp, hm, ao)
+    if args.tracking:
+        tr = replace(tr, enabled=True)
+    return MapperConfig(loc, mp, hm, ao, tr)
 
 
 def cmd_map(args) -> int:
@@ -77,6 +79,9 @@ def cmd_map(args) -> int:
     print(f"frames localized: {loc['frames_localized']} / {loc['frames_in_window']} ({100 * (loc['localization_coverage'] or 0):.1f} %)")
     print(f"gaze samples mapped: {gz['mapped']} / {gz['samples_in_window']} ({100 * (gz['mapping_coverage'] or 0):.1f} %), "
           f"inside reference image: {gz['mapped_inside_reference']}")
+    if "frames_tracked" in loc:
+        print(f"frames tracked (gaps filled): {loc['frames_tracked']} more ({100 * (loc['coverage_with_tracking'] or 0):.1f} % with "
+              f"tracking); gaze samples mapped via tracked frames: {gz['mapped_via_tracked_frame']}")
     if s.get("fixations"):
         f = s["fixations"]
         print(f"fixations mapped: {f['mapped']} / {f['fixations_in_window']}, inside reference image: {f['mapped_inside_reference']}")
@@ -108,6 +113,11 @@ def cmd_frame(args) -> int:
     ref = ReferenceModel.from_file(ref_file, cfg.localizer)
     cache = Path(summary["localization"]["cache"]["dir"] or run_dir / ".cache")
     table = LocalizationTable.load(cache)
+    fl = pd.read_csv(run_dir / "frame_localizations.csv")
+    if "detection status" in fl:  # export with tracking: frame statuses and homographies as exported (tracked frames)
+        table.status = fl["localization status"].to_numpy(dtype=object)
+        table.H = fl[[f"h{r}{c}" for r in (1, 2, 3) for c in (1, 2, 3)]].to_numpy(float).reshape(-1, 3, 3)
+        table.tracking = fl[list(LocalizationTable.TRACKING_COLUMNS)]
     gaze = pd.read_csv(run_dir / "gaze_mapped.csv")
     renderer = ValidationRenderer(ref.image, FrameLocalizer(ref, rec.camera, cfg.localizer), table, gaze)
     wanted = set(args.frames)
@@ -154,6 +164,8 @@ def cmd_batch(args) -> int:
     from .study import QualityRules, run_study  # noqa: PLC0415
 
     cfg = MapperConfig.from_dict(json.loads(Path(args.config).read_text())) if args.config else None
+    if args.tracking:
+        cfg = replace(cfg or MapperConfig(), tracking=replace((cfg or MapperConfig()).tracking, enabled=True))
     rules = QualityRules(args.min_worn, args.min_localization, args.min_mapping, args.require_calibration)
     try:
         meta = run_study(args.study, args.references, args.output, args.participants, cfg, args.level, args.workers,
@@ -184,7 +196,7 @@ def cmd_check(args) -> int:
 
 
 def cmd_config(args) -> int:
-    print(json.dumps(MapperConfig().to_dict(), indent=1))
+    print(json.dumps(MapperConfig().to_dict(all_sections=True), indent=1))
     return 0
 
 
@@ -225,6 +237,9 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--aoi-rule", choices=["position", "samples"],
                    help="fixation in an AOI: its mapped position inside (default), or >= 50 %% of its mapped gaze samples")
     m.add_argument("--aoi-margin-px", type=float, help="enlarge every AOI by this many reference px (default 0)")
+    m.add_argument("--tracking", action="store_true",
+                   help="fill short gaps (<= 10 frames) by optical-flow tracking; such frames get status 'tracked', never "
+                        "'localized' (off by default; settings in the config file, section 'tracking')")
     m.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
     m.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error",
                    help="behaviour when the recording has no scene-camera calibration (default: error)")
@@ -282,6 +297,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--min-localization", type=float, metavar="PCT", help="exclusion rule: minimum localization coverage [%%]")
     b.add_argument("--min-mapping", type=float, metavar="PCT", help="exclusion rule: minimum gaze mapping coverage [%%]")
     b.add_argument("--require-calibration", action="store_true", help="exclusion rule: flag recordings without their own camera calibration")
+    b.add_argument("--tracking", action="store_true", help="fill short gaps by optical-flow tracking, as 'neon-rim map --tracking'")
     b.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
     b.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error")
     b.add_argument("--no-video", action="store_true", help="skip validation.mp4 per recording (contact sheet is still written)")

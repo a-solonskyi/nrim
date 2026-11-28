@@ -138,14 +138,38 @@ class AOIConfig:
 
 
 @dataclass(frozen=True)
+class TrackingConfig:
+    """Filling short gaps of the localization by optical-flow tracking (docs/method.md, section 2b). Off by default.
+
+    A frame gets status "tracked" only if every check passes; otherwise it stays unlocalized with the reason."""
+
+    enabled: bool = False
+    max_gap_frames: int = 10  # longer runs of non-localized frames between two localized frames are not tracked
+    min_points: int = 25  # tracked points needed in every frame of the gap (as min_inliers for detection)
+    max_fb_error_px: float = 1.0  # forward-backward error of a point (recorded px); a larger one drops the point
+    # both directions, and each at the other side's localized frame, must agree within this many REFERENCE px (the unit of
+    # gaze errors; in scene px a far target got through with 2.6 px error: docs/testing.md 1l)
+    max_disagreement_px: float = 2.0
+    min_photometric_score: float = 0.35  # dense similarity to the reference (as for detection, never skipped)
+
+    def __post_init__(self) -> None:
+        if self.max_gap_frames < 1 or self.min_points < 8:
+            raise ValueError("tracking needs max_gap_frames >= 1 and min_points >= 8")
+
+
+@dataclass(frozen=True)
 class MapperConfig:
     localizer: LocalizerConfig = LocalizerConfig()
     mapping: MappingConfig = MappingConfig()
     heatmap: HeatmapConfig = HeatmapConfig()
     aoi: AOIConfig = AOIConfig()
+    tracking: TrackingConfig = TrackingConfig()
 
-    def to_dict(self) -> dict:
-        return asdict(self)
+    def to_dict(self, all_sections: bool = False) -> dict:
+        d = asdict(self)
+        if not (all_sections or self.tracking.enabled):  # without tracking, summaries stay as before it existed
+            del d["tracking"]
+        return d
 
     @classmethod
     def from_dict(cls, data: dict) -> "MapperConfig":
@@ -161,6 +185,7 @@ class MapperConfig:
             mapping=build(MappingConfig, data.get("mapping", {})),
             heatmap=build(HeatmapConfig, data.get("heatmap", {})),
             aoi=build(AOIConfig, data.get("aoi", {})),
+            tracking=build(TrackingConfig, data.get("tracking", {})),
         )
 
 

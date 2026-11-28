@@ -1,0 +1,18 @@
+Environment: opencv 5.1.0, numpy 2.5.5, python 3.13.3, arm64
+
+| scenario | frames | gaps | gaps > max | frames tracked | localized of visible>=50% [%] | with tracking [%] | tracked, reference not visible [n] | tracked in look-away [n] | tracked frames: median ref err [px] median | tracked frames: median ref err [px] p95 | tracked frames: median ref err [px] max | tracked frames: max ref err [px] | tracked frames: max scene err [px] | localized frames: median ref err [px] | localized frames: max scene err [px] | gaze mapped without [%] | gaze mapped with [%] | gaze via tracked [n] | gaze via tracked err [ref px] median | gaze via tracked err [ref px] p95 | gaze via tracked err [ref px] max | gaze via localized err [ref px] median | gaze via localized err [ref px] p95 | gaze via localized err [ref px] max | rejected | tracking seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| baseline | 240 | 0 | 0 | 0 | 100.0 | 100.0 | 0 | 0 | nan | nan | nan | nan | nan | 0.25 | 0.79 | 94.88 | 94.88 | 0 | nan | nan | nan | 0.23 | 1.11 | 1.51 | {} | 0.0 |
+| fast_motion | 240 | 0 | 0 | 0 | 100.0 | 100.0 | 0 | 0 | nan | nan | nan | nan | nan | 0.36 | 2.37 | 94.88 | 94.88 | 0 | nan | nan | nan | 0.65 | 1.49 | 2.52 | {} | 0.0 |
+| far_small | 240 | 1 | 0 | 0 | 99.58 | 99.58 | 0 | 0 | nan | nan | nan | nan | nan | 1.17 | 1.32 | 94.11 | 94.11 | 0 | nan | nan | nan | 0.9 | 3.52 | 8.81 | {"tracking_sides_disagree": 1} | 0.1 |
+| oblique | 240 | 4 | 0 | 0 | 90.42 | 90.42 | 0 | 0 | nan | nan | nan | nan | nan | 0.59 | 8.9 | 84.17 | 84.17 | 0 | nan | nan | nan | 0.53 | 3.57 | 15.76 | {"tracking_sides_disagree": 23} | 0.35 |
+| occlusion | 240 | 0 | 0 | 0 | 100.0 | 100.0 | 0 | 0 | nan | nan | nan | nan | nan | 0.29 | 1.97 | 94.88 | 94.88 | 0 | nan | nan | nan | 0.26 | 0.79 | 1.42 | {} | 0.0 |
+| look_away | 240 | 3 | 2 | 0 | 83.76 | 83.76 | 0 | 0 | nan | nan | nan | nan | nan | 0.28 | 9.08 | 63.87 | 63.87 | 0 | nan | nan | nan | 0.29 | 0.76 | 1.15 | {"tracking_forward_backward_error": 6, "tracking_gap_too_long": 69} | 0.08 |
+| parallax | 240 | 0 | 0 | 0 | 100.0 | 100.0 | 0 | 0 | nan | nan | nan | nan | nan | 0.27 | 0.91 | 94.88 | 94.88 | 0 | nan | nan | nan | 0.3 | 0.61 | 1.0 | {} | 0.0 |
+| noise_exposure | 240 | 0 | 0 | 0 | 100.0 | 100.0 | 0 | 0 | nan | nan | nan | nan | nan | 0.28 | 0.99 | 94.88 | 94.88 | 0 | nan | nan | nan | 0.24 | 0.71 | 1.06 | {} | 0.0 |
+| low_texture | 180 | 0 | 0 | 0 | 0.0 | 0.0 | 0 | 0 | nan | nan | nan | nan | nan | nan | nan | 0.0 | 0.0 | 0 | nan | nan | nan | nan | nan | nan | {} | 0.0 |
+| repetitive | 180 | 0 | 0 | 0 | 0.0 | 0.0 | 0 | 0 | nan | nan | nan | nan | nan | nan | nan | 0.0 | 0.0 | 0 | nan | nan | nan | nan | nan | nan | {} | 0.0 |
+| negative_control | 180 | 0 | 0 | 0 | nan | nan | 0 | 0 | nan | nan | nan | nan | nan | nan | nan | 0.0 | 0.0 | 0 | nan | nan | nan | nan | nan | nan | {} | 0.0 |
+| head_turns | 240 | 3 | 0 | 0 | 97.92 | 97.92 | 0 | 0 | nan | nan | nan | nan | nan | 0.35 | 2.88 | 91.73 | 91.73 | 0 | nan | nan | nan | 0.32 | 5.61 | 29.36 | {"tracking_sides_disagree": 5} | 0.21 |
+| strong_blur | 240 | 6 | 0 | 0 | 90.83 | 90.83 | 0 | 0 | nan | nan | nan | nan | nan | 0.66 | 2.93 | 83.69 | 83.69 | 0 | nan | nan | nan | 0.75 | 2.86 | 7.11 | {"tracking_forward_backward_error": 7, "tracking_sides_disagree": 10, "tracking_too_few_points": 5} | 0.39 |
+| occluder_turns | 240 | 5 | 0 | 0 | 91.25 | 91.25 | 0 | 0 | nan | nan | nan | nan | nan | 0.33 | 3.63 | 84.46 | 84.46 | 0 | nan | nan | nan | 0.34 | 1.15 | 8.98 | {"tracking_forward_backward_error": 7, "tracking_sides_disagree": 5, "tracking_too_few_points": 9} | 0.37 |

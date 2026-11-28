@@ -19,7 +19,7 @@ transforms gaze into the reference image's pixel coordinates.
 1. **Reference model** - SIFT features of the reference (analysed at a working size of at
    most 1280 px on the long side; coordinates are always reported in original pixels),
    RootSIFT descriptors, and a low-resolution greyscale copy for dense comparison **[design]**.
-2. **Per frame, independently** (no tracking, no temporal smoothing) **[design]**:
+2. **Per frame, independently** (no tracking, no temporal smoothing; optional gap filling: section 2b) **[design]**:
    1. SIFT keypoints in the scene frame (full resolution by default).
    2. Matching reference -> scene: Lowe's ratio test (0.8) and mutual nearest neighbours.
    3. The matched scene keypoints are **undistorted** with the recording's calibration.
@@ -54,6 +54,63 @@ transforms gaze into the reference image's pixel coordinates.
    A fixation is `mapped` if >= 50 % of its samples are mapped, otherwise `partially_mapped`
    or the dominant failure status. Durations are copied, never recomputed.
 6. **Aggregation and figures** - heatmaps, fixation plot, scanpath, validation views.
+
+## 2b. Filling short gaps by tracking (optional, off by default)
+
+**[design]** `--tracking` / config `tracking.enabled` / plugin *Fill gaps* (export only). Frames are still localized
+independently; afterwards, every **gap** - a run of frames that are not localized, with a localized frame on both
+sides, inside the analysed range - of at most `max_gap_frames` (10) frames is tried:
+
+1. **Points**: up to 1,000 Shi-Tomasi corners at least 10 px inside the projected outline of each localized
+   frame next to the gap; their reference positions come from that frame's homography.
+2. **Tracking**: pyramidal Lucas-Kanade optical flow (21-px window, 4 levels) frame by frame through the gap, from
+   both sides, in the recorded image. A point is dropped if tracking it back one frame misses its start by more
+   than `max_fb_error_px` (1 px), if it leaves the image, or if it does not fit the frame's homography.
+3. **Homography per frame** from the tracked points and their reference positions, on undistorted coordinates
+   (MAGSAC++, 3 px, then least squares on the inliers) - in both directions.
+4. **Checks** - the frame gets status `tracked` only if all pass; otherwise it stays unlocalized with the reason
+   (`output_format.md`, section "Filling gaps by tracking"): at least `min_points` (25) points in every frame of
+   the gap in both directions; each direction, tracked across the whole gap, matches the localized frame on the
+   other side, and the two directions match each other in this frame, both within `max_disagreement_px` (2 px of
+   the reference image: where the two put the same scene point, at the reference positions of the tracked
+   points); plausible geometry (as for localization);
+   dense photometric score >= `min_photometric_score` (0.35), never skipped.
+5. The homography of a tracked frame is the estimate from the **nearer** side; its local similarity grid is computed
+   as for localized frames, so `possibly occluded` works there too. Gaze is mapped through tracked frames exactly
+   as through localized ones and marked (`mapped via tracked frame`).
+
+Deviations from the development plan's wording, all measured (`testing.md` 1l): **corners instead of the frames'
+SIFT inliers** - next to a gap the localized frames are borderline: on the real recording they had 25-45 inliers,
+and 3 of 5 gaps fell below the 25 points needed, while 92-800 corners were found and kept; **agreement where the
+tracked points are**, not over the whole visible image - on the real image the inliers covered 7-21 % of the
+reference, and a localization and a one-frame track that agree to a median of 0.2-2.4 px at the inliers differ by
+up to 2-41 px elsewhere (extrapolation, not tracking error); and **agreement in reference px** (2 px), not in scene
+px - with 1 scene px a frame of a distant poster was accepted with 2.6 px median error.
+
+**[measured]** (`testing.md` 1l; synthetic data with exact ground truth unless stated):
+
+* **Gaps in sharp frames** (localizations removed on purpose, up to 10 frames): tracked, median error of the tracked
+  frames 0.19-0.53 px (the removed localizations: 0.13-0.50 px); with fast head motion 0.67-1.21 px (localizations
+  0.60-1.00 px). A gap behind an occluder was rejected.
+* **Real failures** (benchmark: 14 scenarios incl. quick head turns, strong blur, an occluder during head turns,
+  look-away, negative control): 22 gaps; 2 longer than 10 frames (69 frames), the other 20 (78 frames) all rejected
+  (two sides disagree: 44 frames, forward-backward error: 20, too few points: 14). **No frame tracked, so no coverage
+  gain**; none during look-away, in the negative control or without the reference in view. The localized frames
+  next to such gaps are blurred themselves (25-40 inliers, up to 5.5 scene px error), and tracking into heavy blur is
+  not accurate enough (0.6-1.5 scene px error from a single step). With the first default (agreement within 1 scene px)
+  2 frames were tracked, with a median error of 1.8 and 2.6 px - above the tolerance of 1 px - so the check was
+  tightened to reference px.
+* **Real recording** (cat_study, 1:40-2:45, every frame): 9 short gaps (27 frames), all rejected: the localized frames
+  on both sides of each gap disagreed by 21-1,431 reference px (localizations with few inliers of a small,
+  sometimes covered or hand-held cushion). Coverage with tracking = without (21.3 % of frames, 20.6 % of gaze).
+* During fast head turns, gaze mapped between two frames is limited by synchronisation, not by the homography:
+  with the *true* homography in the tracked frame the gaze error stayed 7.9 px (median) - a 30 Hz video cannot follow
+  a fast turn between two frames (also for localized frames: up to 29 px in the head-turn scenario).
+* **Frames skipped at speed/accuracy levels 2-3** (measured only; not a setting): tracking into the skipped frames
+  brought the median gaze error close to level 5 (fast head motion: level 3 1.71 -> 0.76 px, level 2 3.39 -> 0.92 px,
+  level 5 0.65 px; head turns: 0.70 -> 0.41 and 1.34 -> 0.43 px, level 5 0.32 px) at 1.6-2.3x the speed of level 5
+  instead of 2.9-5.1x; the 95th percentiles stay higher (fast motion, level 3: 2.91 px vs 1.49 px), and distant small
+  targets gain little (their loss comes from the lower resolution).
 
 ## 3. Synchronisation of 200 Hz gaze with 30 Hz video
 
@@ -178,7 +235,9 @@ its distance to an AOI outline).
 * **Distance and blur.** Localization requires the reference to appear reasonably large and
   sharp. Fast head movements cause motion blur; such frames are rejected.
 * **No temporal model.** Frames are localized independently: robust to tracking drift, but
-  no recovery of frames that fail individually and no temporal outlier filter.
+  no recovery of frames that fail individually and no temporal outlier filter. The optional gap filling
+  (section 2b) recovers a failed frame only where the localized frames on both sides agree; in the gaps measured
+  so far (motion blur, real recording) they did not.
 * **Accuracy figures are synthetic.** They quantify the image-geometry part of the pipeline
   under rendered conditions; they do not include eye-tracker error, real image formation,
   or calibration error of a real device.

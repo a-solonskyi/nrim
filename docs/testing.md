@@ -596,6 +596,182 @@ on Linux/Windows); `--full` together with the fast mode on real data. Not done (
 matrix-product matching for `neon-rim map` / `batch` (out of scope here); decoding only around the
 frames a refinement round needs; candidate 5 (plugin button "Screen folder of images") deferred.
 
+## 1l. Filling gaps during head movement (development plan 6, 2026-11-27)
+
+Changes: new `src/neon_rim/tracking.py` (method: `docs/method.md` 2b); `TrackingConfig` in `config.py` (section
+`tracking` of the config file, **off by default**); status `tracked` (`localization.py`) used for mapping like
+`localized` (`mapping.py`: column `mapped via tracked frame` in `gaze_mapped.csv`, `tracked gaze samples` in
+`fixations_mapped.csv`); tracking columns in `frame_localizations.csv`, summary keys, data dictionary rows
+(`schema.py`), amber tracked frames in `report.html` (timeline and numbers) and in the validation views
+(`validation.py`; `neon-rim frame` shows frames as exported); `neon-rim map --tracking`, `neon-rim batch --tracking`,
+`neon-rim config` lists the section; plugin setting *Fill gaps* with its "?" text (`help_texts.py` =
+`docs/plugin_help.md`). `synthetic.py`: `Scenario.head_turns` (quick head turns; empty by default, so every existing
+synthetic recording is unchanged). `benchmarks/run_benchmarks.py`: scenarios `head_turns`, `strong_blur`,
+`occluder_turns`, options `--tracking` and `--bonus`. Every column and status: `docs/output_format.md`, section
+"Filling gaps by tracking".
+
+**Machine and protocol.** Apple M3 Pro (11 cores), Python 3.13.3, OpenCV 5.1.0, NumPy 2.5.5; `--workers 8`; one job at
+a time. Synthetic data: `python benchmarks/run_benchmarks.py --out benchmark_runs --tracking` (14 scenarios, 6-8 s,
+exact ground truth; outputs in the git-ignored `benchmark_runs/`, tables copied to `benchmarks/results/`). Real data:
+`../reference studies/cat_study` with `cat.jpg` (read only; snapshot check at the end). Errors in **reference px**
+(the unit of every gaze tolerance; the synthetic poster: 1200 px = 42 cm) unless marked *scene px*.
+
+**Design measurements** (why the method deviates from the plan's wording; `docs/method.md` 2b):
+
+1. *Points to track: the frames' SIFT inliers (plan) vs corners on the reference.* The localized frames next to a gap
+   are borderline detections. cat_study (frames 4085-4600, 7 gaps, 5 of them <= 10 frames): the 10 localized frames
+   bordering the 5 short gaps had **25-45 inliers**. Tracked from their inliers, 3 of the 5 gaps fell below 25 points
+   (`tracking_too_few_points` / `tracking_forward_backward_error`), although the forward-backward errors were
+   only 0.002-0.2 px (sharp frames); the other 2 had 26-33 points. Corners (Shi-Tomasi, up to 1,000, >= 10 px inside
+   the projected outline, reference positions from the frame's homography): **92-800 points**, forward-backward error
+   0.005-0.17 px, no gap lost its points. Synthetic strong blur (a 4-s exploration recording, 4 gaps): with the
+   inliers, 3 of the 4 gaps lost their points within 2 frames in one direction, with corners 1 of 4. Kept: corners (cheaper too: no second SIFT detection).
+2. *Where the two directions are compared: over the whole visible reference vs at the tracked points.* On cat_study the
+   localizations' inliers covered only **7-21 %** of the reference (visible: 82-91 %). For 23 pairs of consecutive
+   localized frames (4276-4299), a one-frame track and the next frame's own localization agree at that localization's
+   inliers to a median of 0.24-2.40 px (its own inlier residual: 1.2-1.8 px), but over the visible image to a median of
+   0.66-11.9 px, max 2.2-40.8 px (*scene px*): outside the covered part every estimate extrapolates. Kept: compare at the
+   reference positions of the tracked points.
+3. *Unit and threshold of the agreement.* First default: 1 *scene px*. Benchmark run 1 (all 14 scenarios): **2 frames
+   tracked** (far_small frame 65, disagreement 0.64 scene px; head_turns frame 161, 0.95), errors of the tracked frames
+   (median over the visible reference) **2.61 and 1.82 px**, max 6.40 / 6.87 px; gaze through them 4 + 7 samples, median
+   5.44 / 7.76 px, max 5.56 / 9.93 px - **fails the tolerance (median <= 1 px)**. The same samples mapped with the *true*
+   homography in those frames: median 3.78 / 7.90 px, max 4.97 / 10.16 px - in head_turns the gaze error is entirely
+   synchronisation (fast turn between two frames), in far_small tracking added ~1.7 px. Why the far frame passed:
+   at 2.2-3.5 m one scene px is several reference px. **Tightened** (acceptance 1): the agreement is measured in
+   reference px (a scene point mapped to the reference by both homographies) with `max_disagreement_px = 2`. All
+   settings tried on the 14 recordings: 1 scene px: 2 frames (above); 0.5 or 0.25 scene px, or 3, 2, 1, 0.5 reference
+   px: **0 frames**. In gaps made on purpose in sharp frames (their localizations removed; a 10-frame gap included) the
+   chosen default tracks every frame and the tracked frames are as accurate as the removed localizations:
+
+   | recording, gap (frames) | disagreement [ref px] | tracked: median error [ref px] | removed localization | with 2 ref px |
+   |---|---|---|---|---|
+   | e2e 45-48 | 0.55-0.59 | 0.19-0.29 | 0.17-0.42 | tracked |
+   | e2e 100-101 | 1.15-1.18 | 0.19-0.36 | 0.16-0.28 | tracked |
+   | e2e 70-75 (occluder in front) | 3.6-20.3 | 0.36-2.49 | 0.24-0.92 | rejected |
+   | baseline 30-33 | 0.61-0.63 | 0.25-0.31 | 0.24-0.34 | tracked |
+   | baseline 100-109 (10 frames) | 1.62 | 0.19-0.53 | 0.13-0.33 | tracked |
+   | baseline 200 | 1.02 | 0.22 | 0.50 | tracked |
+   | fast_motion 30-33 | 1.53-1.71 | 0.82-1.21 | 0.63-1.00 | tracked |
+   | fast_motion 100-109 (10 frames) | 4.04-4.42 | 0.28-0.96 | 0.21-0.88 | rejected |
+   | fast_motion 200 | 1.20 | 0.67 | 0.60 | tracked |
+
+   On cat_study the 5 short real gaps disagree by **38, 357, 39, 257 and 242 reference px** (2.5-59 scene px): the
+   localized frames on the two sides of each gap do not agree with each other (frame-to-frame jumps of the
+   localizations around 2:19-2:22, with 25-45 inliers), so none can be bridged.
+
+**Acceptance 1 - synthetic benchmark** (final default; `benchmarks/results/tracking_results.md`, first default:
+`tracking_results_scene1px.md`). New scenarios: `head_turns` (6 quick head turns of 10-15 deg in 0.12-0.25 s, 8 ms
+exposure), `strong_blur` (the same turns, 20 ms exposure, twice the head motion), `occluder_turns` (turns while a hand
+is in front, 12 ms); plus the existing fast motion, look-away, occlusion and negative control. "localized" = of the
+frames with >= 50 % of the reference visible; the localizations are the same in both runs (one cache).
+
+| scenario | gaps | > 10 frames | frames tracked | localized [%] | with tracking [%] | gaze mapped [%] (with tracking) | rejected (frames per reason) |
+|---|---|---|---|---|---|---|---|
+| baseline, fast_motion, occlusion, parallax, noise_exposure | 0 | 0 | 0 | 100.0 | 100.0 | 94.9 (94.9) | - |
+| far_small | 1 | 0 | 0 | 99.6 | 99.6 | 94.1 (94.1) | sides disagree 1 |
+| oblique | 4 | 0 | 0 | 90.4 | 90.4 | 84.2 (84.2) | sides disagree 23 |
+| look_away | 3 | 2 | 0 | 83.8 | 83.8 | 63.9 (63.9) | gap too long 69, forward-backward 6 |
+| head_turns | 3 | 0 | 0 | 97.9 | 97.9 | 91.7 (91.7) | sides disagree 5 |
+| strong_blur | 6 | 0 | 0 | 90.8 | 90.8 | 83.7 (83.7) | sides disagree 10, forward-backward 7, too few points 5 |
+| occluder_turns | 5 | 0 | 0 | 91.2 | 91.2 | 84.5 (84.5) | too few points 9, forward-backward 7, sides disagree 5 |
+| low_texture, repetitive, negative_control | 0 | 0 | 0 | 0 / - | 0 / - | 0.0 (0.0) | - |
+
+* **Coverage gain: none** - every gap of the benchmark was rejected with a reason; the error of the tracked frames is
+  therefore not defined for the final default. With the first default (1 scene px) 2 frames were tracked (far_small,
+  head_turns: +0.4 percentage points each) with 1.82 and 2.61 px median error over the visible reference (max 6.87 px)
+  and 5.44 / 7.76 px median gaze error through them (max 9.93 px): **the tolerance (median <= 1 px) was not met, so the
+  default was tightened**: agreement measured in reference px, `max_disagreement_px = 2` (design measurement 3 above).
+  Every other setting of the agreement that was tried tracks nothing either.
+* Where tracking can be accurate - gaps in sharp frames, made on purpose - the final default tracks them with the
+  accuracy of the localizations (table above; `test_gap_filled_as_accurately_as_localized`: median <= 1 px per frame,
+  and at most 0.5 px worse than the frame's own removed localization).
+* The gaze error of samples next to such gaps is dominated by synchronisation: in head_turns even the localized frames
+  give up to 29.4 px (level 5), and with the *true* homography in the tracked frame the gaze through it was 7.90 px
+  (median). The 20-px "no error above" rule is not met by localized frames during quick head turns either.
+
+**Acceptance 2 - no tracked frames during look-away or without the reference:** 0 of 0 in every scenario (both
+defaults): look-away periods are gaps longer than 10 frames (69 frames, `tracking_gap_too_long`) or rejected (6 frames
+at their edges, `tracking_forward_backward_error`); the negative control has no localized frame, hence no gap. Tests:
+`test_gap_filled_as_accurately_as_localized` (e2e look-away), `test_negative_control_has_no_tracked_frames`.
+
+**Acceptance 3 - off = unchanged:** `test_outputs_without_tracking_equal_v040` compares SHA-256 digests of every file of
+two exports (the e2e recording with default settings incl. `validation.mp4` and the localization cache, and an AOI-grid
+run at frame step 2) with digests made by the committed v0.4.0 code (commit 6c0cc32, extracted with `git archive`;
+`tests/data/tracking_off_v040/opencv-5.1.json`, `opencv-4.13.json`; each made twice, identical): **all files
+byte-identical** in both environments - `summary.json` and `report.html` apart from the creation time, run times and
+absolute paths, which differ between any two runs. How it stays identical: the `tracking` section of the settings is
+left out of `summary.json` while tracking is off, the data dictionary and the report get their tracking rows only with
+tracking (placeholders in the report template, filled only then), and the detection code is untouched. Mutation
+checks: always writing the `tracking` section makes the test fail on `summary.json`; disabling the agreement check makes
+`test_inconsistent_or_long_gaps_are_rejected_with_reasons` fail.
+
+**Acceptance 4 (bonus) - tracking into the frames skipped at levels 2 and 3** (measurement only: `track_gaps(...,
+fill_skipped=True)`, not offered by the CLI or the plugin; no level default changed; `benchmarks/results/tracking_levels.md`,
+gaze error on the reference [ref px], median / p95, speed relative to level 5 on the same machine, 8 workers):
+
+| recording | level 5 | level 3 | level 3 + tracking | level 2 | level 2 + tracking |
+|---|---|---|---|---|---|
+| baseline | 0.23 / 1.12, 1x | 0.42 / 1.64, 2.9x | 0.28 / 1.58, 1.6x (112 frames tracked) | 0.83 / 2.22, 4.5x | 0.31 / 1.63, 2.0x (148) |
+| fast_motion | 0.65 / 1.49, 1x | 1.71 / 4.27, 3.1x | 0.76 / 2.91, 1.6x (84) | 3.39 / 9.31, 4.6x | 0.92 / 7.59, 2.1x (98) |
+| far_small | 0.90 / 3.52, 1x | 1.72 / 3.64, 3.1x | 1.59 / 3.64, 1.8x (11) | 2.40 / 5.72, 4.7x | 2.21 / 5.69, 2.3x (6) |
+| head_turns | 0.32 / 5.60, 1x | 0.70 / 17.8, 3.4x | 0.41 / 9.97, 1.8x (106) | 1.34 / 40.3, 5.1x | 0.43 / 32.5, 2.0x (136) |
+
+Answer: the **median** comes close to level 5 in the three recordings with a near target (level 3 + tracking: +0.04,
++0.10, +0.09 px above level 5; level 2 + tracking: +0.08, +0.26, +0.12 px; without tracking +0.19 to +2.73 px) at
+1.6-2.3x the speed of level 5 (instead of 2.9-5.1x without tracking); the **95th percentile does not** in fast motion (level 2: 7.59 vs 1.49 px),
+because tracking is rejected in the blurred frames, and distant targets gain little (their loss comes from the 75 %
+resolution: gaze mapped 83 % vs 94 %). Tracking ran single-threaded (2.2-3.7 s per 8-s recording); a level "2 or 3 +
+tracking" would be a new setting - not added (to decide).
+
+**Acceptance 6 - real recording** (`cat_study`, window 1:40-2:45 = `--start-ns 1795085885276000000 --end-ns
+1795085950276000000`, level 5, `--workers 8`; the second run reused the first run's localizations):
+
+| | frames localized (of 1,953) | gaze samples mapped (of 12,988) | frames tracked | time |
+|---|---|---|---|---|
+| without tracking | 416 (21.3 %) | 2,679 (20.6 %) | - | 245 s |
+| with tracking (default) | 416 (21.3 %) | 2,679 (20.6 %) | 0 | 15 s (localizations from the cache; tracking 0.7 s) |
+
+13 gaps between localized frames: 4 longer than 10 frames (1,074 frames), 9 short ones (27 frames, at 1:47.0, 1:47.6,
+2:21.0, 2:22.8, 2:23.2, 2:35.7, 2:36.8, 2:36.9, 2:37.1) all `tracking_sides_disagree`: the localized frames on the
+two sides of each gap disagree by **21-1,431 reference px** (cat.jpg is 2,092 px wide). Gaze rows identical with and
+without tracking. Inspection run with the agreement check switched off (`max_disagreement_px: 100000`, for viewing
+only): all 27 frames "tracked" (22.7 % with tracking, 239 gaze samples through them); in the validation views frame
+4620 (1,431 px) shows the cushion held and bent by a person with the outline clearly off, 4233 (359 px) a small,
+blurred, partly covered cushion with a skewed outline, 4179 (62 px) an outline roughly on a distant cushion - none a
+measurement, as the default decided. The recording folder was only read (snapshot check at the end of this section).
+
+**Tests** (`tests/test_tracking.py` unless named):
+
+| check | test | result |
+|---|---|---|
+| off = v0.4.0, byte for byte | `test_outputs_without_tracking_equal_v040` | passed (OpenCV 5.1 and 4.13) |
+| off by default; config file; `neon-rim config` lists it | `test_config_off_by_default`, `tests/test_cli.py::test_config_command_roundtrip` | passed |
+| gaps: both sides localized, inside the range, skipped-only runs ignored | `test_find_gaps` | passed |
+| accuracy in a gap of sharp frames, nearer side, values of the checks, never in the look-away | `test_gap_filled_as_accurately_as_localized` | passed |
+| inconsistent side (3 scene px off) -> `tracking_sides_disagree`; too long -> `tracking_gap_too_long`, no values | `test_inconsistent_or_long_gaps_are_rejected_with_reasons` | passed; fails with the agreement check disabled (checked) |
+| mapping through tracked frames and the flag (interpolate, nearest); no column without tracking | `test_tracked_frames_are_mapped_and_marked` | passed |
+| export: statuses, columns documented, rows without tracked frames equal to the run without tracking, gaze through tracked frames within the tolerance, fixation counts, summary keys, video with every frame | `test_export_with_tracking` | passed |
+| report: amber frames and rows; numbers in headless Chrome equal summary.json | `test_report_shows_tracked_frames`, `test_report_tracked_numbers_equal_csv` | passed |
+| CLI `map --tracking`; `neon-rim frame` shows a tracked frame in amber | `test_cli_tracking_and_frame_command` | passed |
+| negative control | `test_negative_control_has_no_tracked_frames` | passed |
+| `neon-rim batch --tracking` passes the setting to the study | `test_batch_tracking_flag` | passed |
+| plugin: *Fill gaps* with "?" (17 controls), export with it on in Neon Player's `--job` mode, cache unchanged | `tests/test_plugin.py` | passed (Neon Player env): every control has its "?", the panel shows nothing truncated; the export with *Fill gaps* on writes `config.tracking`, the tracking columns and the "Fill gaps:" line of the status message; the plugin's localization cache stays byte-identical |
+
+| suite | command | result |
+|---|---|---|
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **151 passed** (5 min 33 s) |
+| full suite, project `.venv` | `pytest` | 133 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) (2 min 35 s) |
+
+Recording folder unchanged: `cat_study` (incl. its `.neon_player/`), `cat.jpg` and `cat.aois.json` have the same 53
+entries, sizes and modification times after all runs as before the first one.
+
+Not checked: tracked-frame accuracy on real data (no ground truth; with the defaults nothing was tracked there); the
+*Fill gaps* checkbox in the real Neon Player window (only offscreen and in `--job` mode); `neon-rim batch --tracking`
+on a study (only that the flag reaches the study's settings; each recording is then mapped by the tested pipeline). Noticed, not changed: the report timeline's green and red frame colours are hard to tell
+apart with red-green colour blindness (validator: deutan Delta E 4.1); changing them would change every existing
+report, so it is left for a separate decision.
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

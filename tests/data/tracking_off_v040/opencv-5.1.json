@@ -1,0 +1,60 @@
+{
+ "neon_rim": "0.4.0 (commit 6c0cc32)",
+ "runs": {
+  "aoi_grid_step2": {
+   "aoi_fixations.csv": "726200dd11be634d969916289fdaef168e80ade7190972c5577e47f41e22adc0",
+   "aoi_metrics.csv": "367b61b6faffb18903c087cea67a7a9ea6aedcb8146dafd32df59bf1e81e3e20",
+   "aois.json": "a7fea21556f80a3528d4d36cd429b9fcee4bfa90986efc50d7a8da3dad7f240a",
+   "data_dictionary.csv": "7595fd73589d2cb578f00c3f1d7661a418524dfbe0941da5b94b3679b533b152",
+   "fixations.png": "abb70ba42b34514d25c4a64150ca316623f1e7b7dfbab227d07ea147d7f1128d",
+   "fixations_mapped.csv": "6a37709f820b3a1bb41f6afbbd6611313b9862458792ad32b3de5eaac2119885",
+   "frame_localizations.csv": "950b42fec82583588cc6ed5cb12e0930098b5349df89b2e86f37362e2c8b41da",
+   "gaze_mapped.csv": "e47a52da7b24d185c29431cb7f8753c8ede159fe417bae01113049a7e0b25553",
+   "heatmap_fixation_count.png": "1c35fd0a6ebc7d9c1c91e78adbc72401e0e323ae350068ad188dd8c02d055966",
+   "heatmap_fixation_count_density.npy": "99fd409089fdc001b15ce1092016582993dc3ff353a7088808672fe23063e1bb",
+   "heatmap_fixation_count_density16.png": "b14c9416e4998cbf8c43893fde75b0c1405cbd1f4e7a9e262508cff92e57464d",
+   "heatmap_fixation_duration.png": "caf05778d98d657d915018f4f5ab7e81bf200e90dcfb29cb5caac486b81f3ee5",
+   "heatmap_fixation_duration_density.npy": "b0af377d9e4c848b5b8e61be7be2032311afe2648ee903849074f963dece815c",
+   "heatmap_fixation_duration_density16.png": "a7972933c38b35fb7b0c22bd7f333699fb7d384673de13d79fe9177762ac1c32",
+   "heatmap_gaze.png": "764d3099f037165f7aaa1ab90dfae7e562cbca2ec88debc10603411d8c6f8597",
+   "heatmap_gaze_density.npy": "04cb573a17b9ddea1e32dc6c0b1dd4029f50f22a2b76951ee375ec2f20416470",
+   "heatmap_gaze_density16.png": "6d55a1bb41ee82b703c2a8d86a43082c40da031866d8e780f26167dd66cd97a6",
+   "reference_image.png": "c4c4b9d6dc2829363b3d1eba7ea3135cbef21334fe53b37d0ebac7380302968e",
+   "report.html": "ef7b44dd715cd35a84275838325f97ebe25a3ba5398ba99223805525d98d843d",
+   "scanpath.png": "4cefcb19e445acce8a1b6191185c3045fc7a86a1a80d6efc89b21b3359a5694d",
+   "summary.json": "5c064c5572cd0263afd0acdb8e9a015769a1000f9c05d0b74153a94fa0b6e039",
+   "validation_frames.png": "e6a3bbc9ec4322d67944b3d8d34fa9f9995a742235b13503fb405a5870a3555e"
+  },
+  "default": {
+   ".cache/localization.csv": "5aa54dcb83d404da955e6ae94c236db91b32930b672663e4437939f864a8c482",
+   ".cache/localization_meta.json": "70f546076beb88f83d2baaa627b1055397b0047adaf277231ebabb89ac5c9c15",
+   ".cache/similarity_grids.npz": "8263ab671af426c1be3f6509e6769c62c62897f6f54616611f8e40bd0fde7250",
+   "data_dictionary.csv": "7595fd73589d2cb578f00c3f1d7661a418524dfbe0941da5b94b3679b533b152",
+   "fixations.png": "14e74aaa917925a3194ea60b4c24c5d57b03787571277ca6f8ab8c6feeb3611c",
+   "fixations_mapped.csv": "cbe99f14c325ca1073ff0f5d75d092cf10257cbb84be98c6be14f056d6f420c3",
+   "frame_localizations.csv": "7c5a6764454ab556dd8cfcc6d40e32ac334595069a86db634be5275233125511",
+   "gaze_mapped.csv": "3d2e3d4186dcdbf1c15409b42366b6107b376e646475c4ddc5372c4857ab1729",
+   "heatmap_fixation_count.png": "1d3ac0b6656573c6f0718a07dea288d8180158f108a53d992a226a966e4246dd",
+   "heatmap_fixation_count_density.npy": "456cf3cd19f809b60a280ead5ee9fdd49f5153ab4bdfc02ece028fc80df52085",
+   "heatmap_fixation_count_density16.png": "37e54236fa2e917f76c2215c4940a32fa901789e928c830930d98ec3d73b9b09",
+   "heatmap_fixation_duration.png": "ac4fcc806e31b157f6e82dfc90b11cfb3129e4f32bf6dc8e6b4147a76e6c23cb",
+   "heatmap_fixation_duration_density.npy": "ac681b748d79e0a05018be61a025929a17ad08d4c99259198f7221dba0f1121c",
+   "heatmap_fixation_duration_density16.png": "5537aaaf55d89382c4b3af1f6863cd7b68c75f4c62d6c87f3b9f4395a9e5c09c",
+   "heatmap_gaze.png": "2dcf3f97785b559832fc995b536efdcc9ceaab9007fe053ce44212f3b1fb6651",
+   "heatmap_gaze_density.npy": "944e81863e2f148bd67380b7acb09b606c27828244281b2d3d0e6d727019eca4",
+   "heatmap_gaze_density16.png": "0b0079597b5981289c40dbe3591a39caa65ead2f6b323af54ea85e4c70c0d077",
+   "reference_image.png": "c4c4b9d6dc2829363b3d1eba7ea3135cbef21334fe53b37d0ebac7380302968e",
+   "report.html": "defbefa492a5baaa1ae257b3e0b46ed534df4bc7229eff81f1343e5a106a8a47",
+   "scanpath.png": "e49f4a721230bdc5a5c4dd26438ab7e34b3cd275b55f1fa8c18de6c64fe8639b",
+   "summary.json": "03addca4fa863528017cf341a43473c0aa7ae6efd443f37bf7804a086c7ba7dc",
+   "validation.mp4": "0c90692909d91205858917daebf88d1976edd2939d0cdd9bb1e35d1e623f0081",
+   "validation_frames.png": "9f792e63bba9cb7b06b84edf586a2ded76ec7fae7d9fc46f6427fda0ed7e9733"
+  }
+ },
+ "versions": {
+  "av": "19.0.2",
+  "numpy": "2.5.5",
+  "opencv": "5.1.0",
+  "pandas": "3.1.1"
+ }
+}

@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .config import HEATMAP_PALETTES, HeatmapConfig
-from .localization import LOCALIZED
+from .localization import LOCALIZED, TRACKED
 from .mapping import MAPPED, NOT_PROCESSED
 from .viz import _lut
 
@@ -30,6 +30,16 @@ LINKED_FILES = ("gaze_mapped.csv", "fixations_mapped.csv", "frame_localizations.
                 "aoi_metrics.csv", "aoi_fixations.csv", "aois.json",
                 "heatmap_fixation_duration.png", "heatmap_fixation_count.png", "heatmap_gaze.png", "scanpath.png",
                 "validation_frames.png", "validation.mp4")
+# Tracked frames in the page (development plan 6): filled in only for exports with tracking, so that the page of an
+# export without tracking stays byte-identical to the one before tracking existed (amber = the "warning" status colour)
+TRACKING_PAGE = {
+    "<!--__TRACKED_NOTE__-->": ", amber = tracked: gap filled by tracking, not counted as localized",
+    "/*__TRACKED_COUNTS__*/": "\n  let nt = 0, nv = 0;\n  for (let i = 0; i < FR.t.length; i++) if (inRange(FR.t[i]) && FR.c[i] === 3) nt++;"
+                              "\n  for (let i = 0; i < G.t.length; i++) if (inRange(G.t[i]) && G.tr[i]) nv++;",
+    "/*__TRACKED_FRAMES_ROW__*/": '\n    row("&nbsp;&nbsp;tracked (gaps filled)", "frames-tracked", nt, fmt(nt) + pct(nt, na)) +',
+    "/*__TRACKED_GAZE_ROW__*/": '\n    row("&nbsp;&nbsp;&nbsp;&nbsp;via tracked frames", "gaze-tracked", nv, fmt(nv) + pct(nv, nm)) +',
+    "/*__TRACKED_COLOUR__*/": ', "#fbb315"',
+}
 
 
 def _col(values, digits: int | None = None) -> list:
@@ -87,8 +97,8 @@ def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.Dat
             "in": _bool(gw["gaze detected in reference image"]),
         },
         "fixations": None,
-        "frames": {"t": rel_ms(fr["timestamp [ns]"]),
-                   "c": [0 if v == NOT_PROCESSED else 1 if v == LOCALIZED else 2 for v in fst]},  # 0 not analysed, 1 localized, 2 rejected
+        "frames": {"t": rel_ms(fr["timestamp [ns]"]),  # 0 not analysed, 1 localized, 2 rejected, 3 tracked
+                   "c": [0 if v == NOT_PROCESSED else 1 if v == LOCALIZED else 3 if v == TRACKED else 2 for v in fst]},
         "heatmap": {
             "palette": heatmap.palette, "opacity": heatmap.max_alpha, "background": heatmap.background,
             "sigma_px": float(heatmap.sigma_px if heatmap.sigma_px else heatmap.sigma_frac * max(w, h)),
@@ -107,6 +117,8 @@ def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.Dat
         },
         "files": [f for f in LINKED_FILES if (out_dir / f).exists() or f == "summary.json"],  # summary.json is written after the report
     }
+    if "mapped via tracked frame" in gw:
+        data["gaze"]["tr"] = _bool(gw["mapped via tracked frame"])
     if fixations is not None and len(fixations):
         f = fixations
         data["fixations"] = {
@@ -129,7 +141,10 @@ def write_report(out_dir: Path, reference_bgr: np.ndarray, gaze: pd.DataFrame, f
     """Write ``out_dir/report.html``; returns its entry for ``summary.json``."""
     data = report_data(reference_bgr, gaze, fixations, frames, frame_range, summary, heatmap, out_dir, aois, aoi_metrics)
     payload = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")  # cannot close the <script>
-    html = TEMPLATE.read_text(encoding="utf-8").replace("/*__DATA__*/null", payload, 1)
+    html = TEMPLATE.read_text(encoding="utf-8")
+    for key, code in TRACKING_PAGE.items():
+        html = html.replace(key, code if "tr" in data["gaze"] else "", 1)
+    html = html.replace("/*__DATA__*/null", payload, 1)
     path = out_dir / "report.html"
     path.write_text(html, encoding="utf-8")
     size = path.stat().st_size

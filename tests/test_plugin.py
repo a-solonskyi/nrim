@@ -140,7 +140,7 @@ def test_help_buttons_explain_every_control(plugin_module):
     form.show()
     QApplication.processEvents()
     shown = {name for name, wd in form.property_widgets.items() if wd.isVisible()}
-    assert "start_event" in shown and "reference_check" in shown and len(shown) == 16
+    assert "start_event" in shown and "reference_check" in shown and "fill_gaps" in shown and len(shown) == 17
     keys = set()
     for name in shown:
         q = [b for b in form.property_widgets[name].findChildren(QToolButton) if b.text() == "?"]
@@ -594,5 +594,18 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     st = json.loads((cache / "job_status.json").read_text())
     assert st["state"] == "done" and "AOI statistics for 4 AOIs" in st["message"]
     assert pd.read_csv(out / "aoi_metrics.csv")["aoi"].tolist() == ["r1c1", "r1c2", "r2c1", "r2c2"] and s["aois"]["count"] == 4
+    # 5. 'Fill gaps' on (plan item 6): the export marks tracked frames; the plugin's localization cache is not changed
+    cached = (cache / "localization_100" / "localization.csv").read_bytes()
+    _write_settings(rec, e2e_recording, (int(ft[0]), int(ft[-1])), {"analyse": "export_window", "fill_gaps": True})
+    dest2 = tmp_path / "export_tracking"
+    dest2.mkdir()
+    r = _run_job(rec, env, tmp_path, "ReferenceImageMapperPlugin.bg_export", str(dest2))
+    assert r.returncode == 0, r.stderr[-3000:]
+    out2 = dest2 / "reference_image_mapper"
+    s2 = json.loads((out2 / "summary.json").read_text())
+    assert s2["config"]["tracking"]["enabled"] and "frames_tracked" in s2["localization"]
+    assert "mapped via tracked frame" in pd.read_csv(out2 / "gaze_mapped.csv").columns
+    assert "Fill gaps:" in json.loads((cache / "job_status.json").read_text())["message"]
+    assert (cache / "localization_100" / "localization.csv").read_bytes() == cached
     after = {p.name: p.read_bytes() for p in rec.iterdir() if p.is_file()}
     assert after == before  # only .neon_player/ (Neon Player's own folder) was written

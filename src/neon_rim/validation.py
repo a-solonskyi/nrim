@@ -14,12 +14,13 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from .localization import LOCALIZED, FrameLocalizer
+from .localization import LOCALIZED, TRACKED, FrameLocalizer
 from .mapping import MAPPED, NOT_PROCESSED, LocalizationTable
 from .recording import GX, GY, Recording
 from .viz import INK, STATUS_CRITICAL, STATUS_GOOD, SERIES_2, SURFACE, bgr
 
 PANEL_H = 540
+TRACKED_COLOUR = "#fbb315"  # the report's colour for tracked frames (status 'warning')
 SCENE_W = 720
 REF_W = 480
 
@@ -35,9 +36,9 @@ def _fit(img: np.ndarray, w: int, h: int, fill=(40, 40, 40)):
     return canvas, s, (ox, oy)
 
 
-def _badge(img, text: str, good: bool):
+def _badge(img, text: str, good: bool, colour: str | None = None):
     """Status badge: icon + label (never colour alone)."""
-    col = bgr(STATUS_GOOD if good else STATUS_CRITICAL)
+    col = bgr(colour or (STATUS_GOOD if good else STATUS_CRITICAL))
     (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)
     cv2.rectangle(img, (8, 8), (44 + tw, 36), (255, 255, 255), -1)
     cv2.rectangle(img, (8, 8), (44 + tw, 36), col, 2)
@@ -86,7 +87,8 @@ class ValidationRenderer:
         scene = cv2.resize(frame_bgr, (SCENE_W, PANEL_H), interpolation=cv2.INTER_AREA)
         sx, sy = SCENE_W / W_img, PANEL_H / H_img
         status = tbl.status[i]
-        localized = status == LOCALIZED
+        localized = status in (LOCALIZED, TRACKED)  # has a homography; gaze is mapped
+        line = bgr(STATUS_GOOD if status == LOCALIZED else TRACKED_COLOUR)
         if localized:
             outline = self.loc.project_outline(tbl.H[i])
             pts = np.column_stack(((outline[:, 0] + 0.5) * sx - 0.5, (outline[:, 1] + 0.5) * sy - 0.5))
@@ -96,15 +98,20 @@ class ValidationRenderer:
                     seg.append(p)
                 elif len(seg) > 1:
                     cv2.polylines(scene, [np.round(seg).astype(np.int32)], False, (255, 255, 255), 4, cv2.LINE_AA)
-                    cv2.polylines(scene, [np.round(seg).astype(np.int32)], False, bgr(STATUS_GOOD), 2, cv2.LINE_AA)
+                    cv2.polylines(scene, [np.round(seg).astype(np.int32)], False, line, 2, cv2.LINE_AA)
                     seg = []
                 else:
                     seg = []
             if len(seg) > 1:
                 cv2.polylines(scene, [np.round(seg).astype(np.int32)], False, (255, 255, 255), 4, cv2.LINE_AA)
-                cv2.polylines(scene, [np.round(seg).astype(np.int32)], False, bgr(STATUS_GOOD), 2, cv2.LINE_AA)
-            n_inl = tbl.metrics["inliers"].iloc[i]
-            _badge(scene, f"LOCALIZED  inliers {int(n_inl)}  rmse {tbl.metrics['reprojection rmse [px]'].iloc[i]:.1f} px", True)
+                cv2.polylines(scene, [np.round(seg).astype(np.int32)], False, line, 2, cv2.LINE_AA)
+            if status == TRACKED:
+                t = tbl.tracking.iloc[i]
+                _badge(scene, f"TRACKED from frame {int(t['tracked from frame'])}  points {int(t['tracking points'])}  "
+                              f"sides differ {t['tracking side disagreement [px]']:.1f} ref px", True, TRACKED_COLOUR)
+            else:
+                n_inl = tbl.metrics["inliers"].iloc[i]
+                _badge(scene, f"LOCALIZED  inliers {int(n_inl)}  rmse {tbl.metrics['reprojection rmse [px]'].iloc[i]:.1f} px", True)
         elif status == NOT_PROCESSED:
             _badge(scene, "NOT PROCESSED", False)
         else:
@@ -210,8 +217,8 @@ def write_validation_outputs(
     first, last = int(processed[0]), int(processed[-1])
     analysed = set(processed.tolist())
     sheet_idx = set(processed[np.unique(np.linspace(0, len(processed) - 1, n_sheet).round().astype(int))].tolist())
-    if len(processed) > 1 and np.median(np.diff(processed)) > 1:
-        step = 1  # frames were already subsampled: show every analysed frame
+    if len(processed) > 1 and np.median(np.diff(processed)) > 1 or table.tracking is not None:
+        step = 1  # frames were already subsampled, or tracking: show every analysed frame (every tracked frame)
     sheet: dict[int, np.ndarray] = {}
     sink = None
     fps = 30.0

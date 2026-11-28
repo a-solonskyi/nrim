@@ -62,6 +62,21 @@ How 200 Hz gaze samples are matched to the ~30 Hz scene frames.
 
 Measured on a synthetic recording with head movement: median / 95th-percentile error 0.23 / 1.17 px
 (Interpolate) vs. 2.65 / 7.3 px (Nearest frame). Samples that cannot be matched stay unmapped."""),
+    "fill_gaps": ("Fill gaps", """\
+Off by default. During fast head movement single frames are often not localized (motion blur). With
+**Fill gaps** on, *Export* tries to fill short gaps - at most 10 frames between two frames where the
+image was found - by following points of the image from both sides with optical flow. A frame is filled
+only if every check passes: enough points, forward-backward check, the two directions agree with each
+other and with the frame found on the other side (within 2 px of the reference image), image
+similarity. Otherwise it stays *not localized* and its status says why (`tracking_...`).
+
+* Filled frames have status **tracked**, never *localized*. Gaze mapped through them is marked
+  (`mapped via tracked frame` in `gaze_mapped.csv`, `tracked gaze samples` in `fixations_mapped.csv`),
+  so an analysis can leave it out. `report.html` and `validation.mp4` show tracked frames in amber.
+* Measured (`docs/testing.md` 1l): gaps in *sharp* frames were filled as accurately as found frames
+  (median 0.2-0.5 px); every gap in motion blur, behind a hand and in the real test recording was
+  rejected (the frames around it did not agree). Expect few or no filled frames.
+* Only *Export* fills gaps; the outline on the video and the timeline show each frame's own result."""),
     "speed_vs_accuracy": ("Speed vs accuracy", """\
 Trades accuracy for speed (measured on synthetic recordings, 4 CPU cores):
 

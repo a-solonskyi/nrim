@@ -60,3 +60,28 @@ def tree_digest(path: Path) -> dict:
     import hashlib
 
     return {str(p.relative_to(path)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(path.rglob("*")) if p.is_file()}
+
+
+def output_digest(out_dir: Path, *roots: Path) -> dict:
+    """SHA-256 of every file of an export; in summary.json and report.html without what differs between any
+    two runs (creation time, run times, absolute paths: ``roots`` are replaced by ROOT)."""
+    import hashlib
+    import json
+    import re
+
+    out = {}
+    for p in sorted(Path(out_dir).rglob("*")):
+        if not p.is_file():
+            continue
+        data = p.read_bytes()
+        if p.name == "summary.json":
+            s = json.loads(data)
+            del s["created_utc"], s["timing_seconds"], s["localization"]["cache"]["localization_seconds"]
+            text = json.dumps(s, sort_keys=True)
+            for r in roots:
+                text = text.replace(str(r), "ROOT")
+            data = text.encode()
+        elif p.name == "report.html":
+            data = re.sub(rb'"created_utc":"[^"]*"', b'"created_utc":""', data)
+        out[str(p.relative_to(out_dir))] = hashlib.sha256(data).hexdigest()
+    return out

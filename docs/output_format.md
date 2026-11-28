@@ -48,6 +48,54 @@ the whole analysis window (the time-range filter does not apply to it; checked a
 * Size: ~25 bytes per gaze sample plus the image (< 15 MB up to ~45 min of analysed window at
   200 Hz; a warning is logged above 15 MB).
 
+## Filling gaps by tracking (`--tracking`, plugin *Fill gaps*)
+
+Off by default; method, checks and measured accuracy in `method.md`, section 2b. **An export without tracking is
+byte-identical to one made before tracking existed** (same files, columns and values; checked by
+`tests/test_tracking.py` against neon-rim 0.4.0). With tracking, a frame in a short gap between two localized frames
+whose tracked homography passed every check gets the frame status **`tracked`** (never `localized`); a frame of such
+a gap that could not be tracked keeps no homography and gets a **tracking rejection reason** as its status:
+
+| status | meaning |
+|---|---|
+| `tracked` | homography from optical-flow tracking that passed every check; gaze is mapped through it |
+| `tracking_gap_too_long` | the gap has more frames than `tracking.max_gap_frames` (10): not tracked |
+| `tracking_too_few_points` | in some frame of the gap fewer than `tracking.min_points` (25) tracked points were left in one of the two directions (lost, outside the image, or not consistent with one homography): the gap is rejected |
+| `tracking_forward_backward_error` | as before, but mostly because points tracked back one frame missed by more than `tracking.max_fb_error_px` (1 px) |
+| `tracking_sides_disagree` | the two directions differ by more than `tracking.max_disagreement_px` (2 reference px) in this frame, or a direction tracked across the gap does not match the localized frame on the other side (then the whole gap is rejected) |
+| `tracking_implausible_geometry` | as `implausible_geometry` of localization |
+| `tracking_photometric_mismatch` | dense similarity to the reference below `tracking.min_photometric_score` (0.35), or too little visible to compare |
+
+The frame's own localization result is kept in `detection status`. Frames before the first and after the last
+localized frame of the analysed range are not in a gap and keep their status. What else changes in an export with
+tracking (columns marked *with tracking* in the tables below):
+
+* `gaze_mapped.csv`: `mapped via tracked frame` (TRUE / FALSE for mapped rows); `frame localization status` can be
+  `tracked` or a tracking reason. `mapping status` of a sample mapped through a tracked frame is `mapped`, so every
+  figure, heatmap and AOI metric uses it. Rows with FALSE are mapped exactly as without tracking.
+* `fixations_mapped.csv`: `tracked gaze samples` (of the fixation's mapped samples, those via a tracked frame).
+* `frame_localizations.csv`: `detection status`, `tracked from frame`, `tracking points`,
+  `tracking forward-backward error [px]`, `tracking side disagreement [px]`, `tracking photometric score`; `h11 .. h33`
+  hold the tracked homography; `reference image localized` stays FALSE for tracked frames.
+* `summary.json`: `config.tracking`; `localization.frames_tracked`, `localization.coverage_with_tracking`,
+  `localization.tracking` (`gaps` between localized frames that contain a failed frame, `gaps_longer_than_max`,
+  `frames_tracked`, `rejected` = frames per tracking reason, `seconds`); `gaze.mapped_via_tracked_frame`.
+  `localization.localization_coverage` still counts localized frames only.
+* `report.html`: tracked frames in amber on the coverage timeline; rows *tracked (gaps filled)* and *via tracked
+  frames* in the numbers. `validation.mp4` shows every analysed frame (not every 2nd), tracked ones with an amber
+  outline and the badge *TRACKED from frame N*; `neon-rim frame` shows frames as exported.
+* `data_dictionary.csv` lists the extra columns. Tracked frames are not written to the localization cache: the
+  cache keeps every frame's own localization, and tracking is repeated (in seconds) by every export.
+
+To analyse localized frames only (the result without tracking), drop the rows mapped via tracked frames:
+
+```r
+g <- readr::read_csv("gaze_mapped.csv")
+g_loc <- dplyr::filter(g, `mapping status` == "mapped", !`mapped via tracked frame`)   # = export without tracking
+f <- readr::read_csv("fixations_mapped.csv")
+f_loc <- dplyr::filter(f, `mapping status` == "mapped", `tracked gaze samples` == 0)  # fixations not using tracking
+```
+
 ## AOIs (areas of interest)
 
 **Defining AOIs.** In Neon Player: *Reference view* (draw rectangles and polygons, move and reshape them, name, colour,
@@ -341,6 +389,8 @@ a |> group_by(aoi, condition) |> summarise(fixated = mean(`aoi hit`), dwell = me
 * Dwell / hit analyses: `mapping status == "mapped"`, then `gaze detected in reference image`.
   Samples with any other status are **unknown**, not "not looking at the reference".
 * Optionally exclude `possibly occluded == TRUE` (gaze probably on something in front of the reference).
+* Exports with tracking: optionally exclude `mapped via tracked frame == TRUE` (gaze mapped through a tracked frame;
+  section "Filling gaps by tracking").
 * Fixations: `mapping status == "mapped"` (default threshold: at least half of the fixation's gaze
   samples mapped). `partially_mapped` fixations carry coordinates but are excluded from the figures.
 * Report coverage with denominators from `summary.json` (`localization.localization_coverage`,
@@ -383,7 +433,8 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `scene frame timestamp [ns]` | integer (int64) | ns, UTC epoch | timestamp of that scene frame |
 | `frame time offset [ms]` | double | ms | gaze timestamp minus scene frame timestamp |
 | `frame sync` | string |  | how the mapped position was obtained: interpolated (blend of the mappings through the two bracketing frames, by time), nearest / backward (single frame), nearest_fallback (only with interpolation_fallback=True: a bracketing frame was not localized, the nearest localized frame was used); empty if not mapped |
-| `frame localization status` | string |  | localization result of the assigned frame: localized or the rejection reason (too_few_keypoints, too_few_matches, no_homography, too_few_inliers, low_inlier_ratio, high_reprojection_error, implausible_geometry, low_inlier_coverage, photometric_mismatch, not_processed) |
+| `frame localization status` | string |  | localization result of the assigned frame: localized or the rejection reason (too_few_keypoints, too_few_matches, no_homography, too_few_inliers, low_inlier_ratio, high_reprojection_error, implausible_geometry, low_inlier_coverage, photometric_mismatch, not_processed); *with tracking* also tracked or a tracking rejection reason (tracking_gap_too_long, tracking_too_few_points, tracking_forward_backward_error, tracking_sides_disagree, tracking_implausible_geometry, tracking_photometric_mismatch: the frame lies in a gap between localized frames that was not tracked; its own result is 'detection status' in frame_localizations.csv) |
+| `mapped via tracked frame` | logical (NA if not mapped) |  | *with tracking only*: TRUE if a frame used for the mapping (sync 'interpolate': either of the two frames) has status 'tracked'; FALSE if mapped through localized frames only; empty if not mapped. The rows with FALSE are mapped exactly as without tracking |
 | `fixation id` | integer |  | copied from the input; empty if the sample is not part of a fixation |
 | `blink id` | integer |  | copied from the input (Cloud format) |
 | `worn` | double | 0/1 | copied from the input |
@@ -413,6 +464,7 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `dispersion y [px]` | double | reference px | as x |
 | `gaze samples` | integer |  | gaze samples belonging to the fixation |
 | `mapped gaze samples` | integer |  | of these, samples with status 'mapped' |
+| `tracked gaze samples` | integer |  | *with tracking only*: of these, samples mapped via a tracked frame ('mapped via tracked frame'); mapping method centroid: 1 if the centroid was mapped via a tracked frame. 0 = the fixation does not depend on tracking |
 | `mapped sample fraction` | double | 0-1 | mapped gaze samples / gaze samples |
 | `samples in reference image fraction` | double | 0-1 | fraction of mapped samples inside the image |
 | `mean local image similarity` | double | ZNCC | mean 'local image similarity' of the mapped samples |
@@ -424,8 +476,9 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `recording id` | string |  | recording identifier |
 | `scene frame index` | integer |  | 0-based frame index |
 | `timestamp [ns]` | integer (int64) | ns, UTC epoch | scene frame timestamp |
-| `localization status` | string |  | localized, a rejection reason, or not_processed (outside the window) |
-| `reference image localized` | logical |  | TRUE if status is localized |
+| `localization status` | string |  | localized, a rejection reason, or not_processed (outside the window); *with tracking* also tracked or a tracking rejection reason (tracking_gap_too_long, tracking_too_few_points, tracking_forward_backward_error, tracking_sides_disagree, tracking_implausible_geometry, tracking_photometric_mismatch) |
+| `detection status` | string |  | *with tracking only*: result of the frame's own localization: localized, a localization rejection reason or not_processed (= 'localization status' without tracking) |
+| `reference image localized` | logical |  | TRUE if status is localized (FALSE for tracked frames) |
 | `keypoints` | integer |  | SIFT keypoints detected in the frame |
 | `matches` | integer |  | descriptor matches passing ratio test and mutual check |
 | `inliers` | integer |  | matches consistent with the homography |
@@ -435,7 +488,12 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `visible fraction` | double | 0-1 | fraction of the reference image area projected inside the scene frame |
 | `photometric score` | double | ZNCC | upper-quartile local similarity between rectified frame and reference |
 | `photometric cells` | integer |  | grid cells used for the photometric score |
-| `h11 .. h33` | double |  | homography undistorted scene px -> reference px (row-major); empty if not localized |
+| `tracked from frame` | integer |  | *with tracking only*: frames where tracking was tried: the localized frame whose points were tracked into this frame (the nearer side of the gap); empty otherwise and for tracking_gap_too_long |
+| `tracking points` | integer |  | *with tracking only*: points tracked into this frame from that frame and consistent with its homography (tracking.min_points, 25, needed in every frame of the gap, from both sides) |
+| `tracking forward-backward error [px]` | double | recorded scene px | *with tracking only*: median distance by which the points tracked into this frame miss their position in the previous frame when tracked back; points above tracking.max_fb_error_px (1 px) are dropped |
+| `tracking side disagreement [px]` | double | reference px | *with tracking only*: largest difference, at the reference positions of the tracked points, between the homographies tracked from the two sides of the gap in this frame, and of each side at the localized frame on the other side (a scene point mapped to the reference by both; at most tracking.max_disagreement_px, 2 px, for tracked frames); empty if the gap could not be tracked across |
+| `tracking photometric score` | double | ZNCC | *with tracking only*: as 'photometric score', for the tracked homography (at least tracking.min_photometric_score, 0.35, for tracked frames); empty if the gap could not be tracked across |
+| `h11 .. h33` | double |  | homography undistorted scene px -> reference px (row-major); empty if not localized (*with tracking*: unless localized or tracked) |
 
 ### `aoi_metrics.csv`
 
@@ -476,13 +534,13 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | key | content |
 |---|---|
 | `software` | versions of neon-rim, Python, OpenCV, NumPy, pandas, pupil-labs-neon-recording, Neon Player |
-| `config` | every setting used (see `neon-rim config`); `localizer_config_hash` identifies the localization settings |
+| `config` | every setting used (see `neon-rim config`); `localizer_config_hash` identifies the localization settings; the section `tracking` only when tracking was on (an export without it is identical to one made before tracking existed) |
 | `reference_image` | file, SHA-256, size, number of SIFT features |
 | `recording` | path, format (`cloud`/`native`), id, counts, gaze stream used, loader warnings, size and SHA-256 of every input file (video: first 16 MiB) |
 | `camera` | intrinsics and distortion used; `calibration_status` = `present`, `missing_used_typical` or `missing_not_corrected` |
 | `analysis_window_ns` | analysed time window or `null` (whole recording) |
-| `localization` | frames in window, localized, coverage, status counts, median inliers / reprojection error / photometric score, cache use |
-| `gaze` | samples in window, status counts, mapped, coverage, inside counts, possibly occluded, frame-time offsets |
+| `localization` | frames in window, localized, coverage, status counts, median inliers / reprojection error / photometric score, cache use; *with tracking* also `frames_tracked`, `coverage_with_tracking` ((localized + tracked) / analysed) and `tracking` (gaps, gaps longer than the maximum, frames tracked, frames per tracking rejection reason, seconds) |
+| `gaze` | samples in window, status counts, mapped, coverage, inside counts, possibly occluded, frame-time offsets; *with tracking* also `mapped_via_tracked_frame` |
 | `fixations` | counts by status, mapped inside, total duration of mapped fixations inside the image |
 | `aois` | `null` without AOIs; else `source` (AOI file or "given"), `count`, `names`, `window_ns` (window start/end used for the AOI metrics), `image_sha256_matches` (`false`: the AOI file was saved for other pixels of a same-size image - check the AOIs); the assignment rules are in `config.aoi` |
 | `outputs.report` | `report.html`: file name and size in bytes |

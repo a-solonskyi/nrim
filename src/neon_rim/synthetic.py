@@ -210,6 +210,9 @@ class Scenario:
     lookat_jitter_m: float = 0.12  # how far the optical axis wanders from the poster centre
     motion_speed: float = 1.0  # multiplies all trajectory frequencies
     look_away: list[tuple[float, float]] = field(default_factory=list)  # [(t_start, t_end)] seconds
+    # quick head turns [(t_start s, duration s, yaw deg)]: the view turns by yaw with a smooth (cosine) profile and
+    # stays turned (peak speed pi/2 * yaw / duration); motion blur during the turn makes detection fail briefly
+    head_turns: list[tuple[float, float, float]] = field(default_factory=list)
     # scene content
     background_depth_m: float = 0.0  # >0: wall behind the reference plane (parallax)
     with_reference: bool = True  # False: reference never appears (negative control)
@@ -269,7 +272,14 @@ class _Trajectory:
         away = self._away(t)
         if away > 0:  # turn the head far to the side
             L = L + away * np.array([2.2 * d, 0.3 * d, 0.0])
-        return look_at_pose(C, L, roll)
+        R, tv = look_at_pose(C, L, roll)
+        yaw = sum(math.radians(deg) * (0.5 - 0.5 * math.cos(math.pi * min(1.0, (t - a) / dur)))
+                  for a, dur, deg in sc.head_turns if t > a)
+        if yaw:  # rotation about the camera's vertical axis; the camera centre stays where it is
+            c, s = math.cos(yaw), math.sin(yaw)
+            R = np.array([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]]) @ R
+            tv = -R @ C
+        return R, tv
 
 
 def look_at_pose(C: np.ndarray, L: np.ndarray, roll: float = 0.0) -> tuple[np.ndarray, np.ndarray]:

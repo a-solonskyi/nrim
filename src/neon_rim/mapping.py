@@ -24,8 +24,10 @@ import pandas as pd
 
 from .camera import CameraModel
 from .config import MappingConfig
-from .localization import GRID_UNDEFINED, LOCALIZED, FrameLocalization
+from .localization import GRID_UNDEFINED, LOCALIZED, TRACKED, FrameLocalization
 from .recording import GX, GY, TS
+
+HAS_HOMOGRAPHY = (LOCALIZED, TRACKED)  # frame statuses through which gaze is mapped
 
 # gaze-sample status codes
 MAPPED = "mapped"
@@ -51,11 +53,15 @@ class LocalizationTable:
     ref_width: int
     ref_height: int
     meta: dict
+    tracking: pd.DataFrame | None = None  # TRACKING_COLUMNS per frame once neon_rim.tracking has run (never cached)
 
     METRIC_COLUMNS = (
         "keypoints", "matches", "inliers", "inlier ratio", "reprojection rmse [px]",
         "inlier coverage", "visible fraction", "photometric score", "photometric cells",
     )
+    # "detection status": result of the per-frame localization (what "localization status" is without tracking)
+    TRACKING_COLUMNS = ("detection status", "tracked from frame", "tracking points", "tracking forward-backward error [px]",
+                        "tracking side disagreement [px]", "tracking photometric score")
 
     @classmethod
     def empty(cls, frame_timestamps_ns: np.ndarray, ref_width: int, ref_height: int, grid_shape: tuple[int, int], meta: dict | None = None):
@@ -85,7 +91,8 @@ class LocalizationTable:
         idx = np.asarray(idx, dtype=np.int64)
         return LocalizationTable(self.frame_timestamps_ns[idx], self.status[idx], self.H[idx],
                                  self.metrics.iloc[idx].reset_index(drop=True), self.grids[idx],
-                                 self.ref_width, self.ref_height, self.meta)
+                                 self.ref_width, self.ref_height, self.meta,
+                                 None if self.tracking is None else self.tracking.iloc[idx].reset_index(drop=True))
 
     @property
     def localized(self) -> np.ndarray:
@@ -98,11 +105,17 @@ class LocalizationTable:
     def to_frame(self, recording_id: str = "") -> pd.DataFrame:
         df = pd.DataFrame({"recording id": recording_id, "scene frame index": np.arange(len(self)), TS: self.frame_timestamps_ns})
         df["localization status"] = self.status
+        tr = self.tracking
+        if tr is not None:
+            df["detection status"] = tr["detection status"].to_numpy()
         df["reference image localized"] = self.localized
         for c in self.METRIC_COLUMNS:
             df[c] = self.metrics[c].to_numpy()
-        for c in ("keypoints", "matches", "inliers", "photometric cells"):  # integer counts
-            v = self.metrics[c].to_numpy(dtype=float)
+        if tr is not None:
+            for c in self.TRACKING_COLUMNS[1:]:
+                df[c] = tr[c].to_numpy(dtype=float)
+        for c in ("keypoints", "matches", "inliers", "photometric cells") + (("tracked from frame", "tracking points") if tr is not None else ()):
+            v = df[c].to_numpy(dtype=float)  # integer counts
             df[c] = pd.Series(np.where(np.isfinite(v), v, 0).astype(np.int64), dtype="Int64").mask(~np.isfinite(v)).to_numpy(dtype=object, na_value=pd.NA)
             df[c] = df[c].astype("Int64")
         for r in range(3):
@@ -212,8 +225,9 @@ def _map_points(
     get status ``outside_window``.
 
     Returns a frame with columns ``status``, ``frame``, ``offset_ms``, ``x``, ``y``
-    (reference px, NaN unless status is ``mapped``) and ``similarity`` (local image
-    similarity at the mapped position, NaN if undefined).
+    (reference px, NaN unless status is ``mapped``), ``similarity`` (local image
+    similarity at the mapped position, NaN if undefined) and ``tracked`` (mapped through
+    a frame with status ``tracked``).
     """
     cfg = cfg or MappingConfig()
     pts = np.asarray(points_scene, dtype=np.float64).reshape(-1, 2) + np.asarray(cfg.gaze_offset_px, dtype=np.float64)
@@ -235,7 +249,8 @@ def _map_points(
 
     und = camera.undistort_points(pts)
     gaze_ok = np.isfinite(und).all(axis=1)
-    loc = has_frame & (fstat == LOCALIZED)
+    loc = has_frame & np.isin(fstat, HAS_HOMOGRAPHY)
+    tracked = has_frame & (fstat == TRACKED)
 
     def project(frame_idx: np.ndarray, sel: np.ndarray):
         mapped, w = _apply_h_rows(table.H[frame_idx], und[sel])
@@ -258,7 +273,7 @@ def _map_points(
         bb, ff = np.where(ok, b, 0), np.where(ok, f, 0)
         tb, tf = table.frame_timestamps_ns[bb], table.frame_timestamps_ns[ff]
         ok &= (ts - tb <= tol) & (tf - ts <= tol) & (tf > tb)
-        ok &= (table.status[bb] == LOCALIZED) & (table.status[ff] == LOCALIZED) & gaze_ok
+        ok &= np.isin(table.status[bb], HAS_HOMOGRAPHY) & np.isin(table.status[ff], HAS_HOMOGRAPHY) & gaze_ok
         sel = np.flatnonzero(ok)
         if len(sel):
             p0, w0 = project(bb[sel], sel)
@@ -268,6 +283,7 @@ def _map_points(
             xy[sel[good]] = ((1 - a) * p0 + a * p1)[good]
             status[sel[good]] = MAPPED
             sync_used[sel[good]] = "interpolated"
+            tracked[sel[good]] = ((table.status[bb[sel]] == TRACKED) | (table.status[ff[sel]] == TRACKED))[good]
 
     if cfg.sync == "interpolate" and not cfg.interpolation_fallback:
         # Without both bracketing frames the sample is not mapped: nearest-frame mapping
@@ -287,6 +303,7 @@ def _map_points(
         status[(ts < window[0]) | (ts > window[1])] = OUTSIDE_WINDOW
     xy[status != MAPPED] = np.nan
     sync_used[status != MAPPED] = ""
+    tracked &= status == MAPPED
 
     # local image similarity at the mapped position (from the assigned frame's grid)
     m = np.flatnonzero(status == MAPPED)
@@ -302,7 +319,7 @@ def _map_points(
 
     return pd.DataFrame({
         "status": status, "frame": idx, "offset_ms": np.where(has_frame, offset / 1e6, np.nan),
-        "x": xy[:, 0], "y": xy[:, 1], "similarity": sim, "sync": sync_used,
+        "x": xy[:, 0], "y": xy[:, 1], "similarity": sim, "sync": sync_used, "tracked": tracked,
     })
 
 
@@ -348,6 +365,9 @@ def map_gaze(gaze: pd.DataFrame, table: LocalizationTable, camera: CameraModel, 
     out["frame sync"] = pd.Series(m["sync"].to_numpy(), dtype="string").replace("", pd.NA)
     fstat = pd.Series(np.where(frame >= 0, table.status[fi], ""), dtype="string")
     out["frame localization status"] = fstat.mask(frame < 0)
+    if table.tracking is not None:  # only in exports with tracking
+        out["mapped via tracked frame"] = pd.array(m["tracked"].to_numpy(), dtype="boolean")
+        out.loc[~mapped, "mapped via tracked frame"] = pd.NA
     for c in ("fixation id", "blink id"):
         if c in gaze.columns:
             out[c] = pd.array(gaze[c], dtype="Int64")
@@ -422,6 +442,7 @@ def map_fixations(
     gy = mapped_gaze["gaze position in reference image y [px]"].to_numpy()
     gstat = mapped_gaze["mapping status"].to_numpy()
     gsim = mapped_gaze["local image similarity"].to_numpy()
+    gtrk = mapped_gaze["mapped via tracked frame"].fillna(False).to_numpy(dtype=bool) if "mapped via tracked frame" in mapped_gaze else None
 
     if window is not None:  # fixations that overlap the analysis window
         keep = (fixations["end timestamp [ns]"] >= window[0]) & (fixations["start timestamp [ns]"] <= window[1])
@@ -461,12 +482,16 @@ def map_fixations(
                             "fixation x [normalized]": (x + 0.5) / W, "fixation y [normalized]": (y + 0.5) / Hh,
                             "fixation detected in reference image": bool(_inside(np.array([x]), np.array([y]), W, Hh)[0]),
                             "mean local image similarity": float(m["similarity"].iloc[0])})
+            if gtrk is not None:
+                row["tracked gaze samples"] = int(st == MAPPED and bool(m["tracked"].iloc[0]))
             rows.append(row)
             continue
         ok = gstat[sel] == MAPPED
         k = int(ok.sum())
         row["mapped gaze samples"] = k
         row["mapped sample fraction"] = k / n
+        if gtrk is not None:
+            row["tracked gaze samples"] = int(gtrk[sel][ok].sum())
         if k == 0:
             # most frequent reason among the fixation's samples
             vals, counts = np.unique(gstat[sel].astype(str), return_counts=True)
@@ -491,4 +516,6 @@ def map_fixations(
     out = pd.DataFrame(rows)
     if len(out):
         out["fixation detected in reference image"] = pd.array(out["fixation detected in reference image"], dtype="boolean")
+        if gtrk is not None:  # next to the other sample counts
+            out.insert(out.columns.get_loc("mapped gaze samples") + 1, "tracked gaze samples", out.pop("tracked gaze samples"))
     return out

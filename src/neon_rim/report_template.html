@@ -73,7 +73,7 @@ ul.files { columns:2; padding-left:18px; }
     </div>
     <h2>Coverage over time</h2>
     <canvas id="timeline"></canvas>
-    <div class="note">Rows: scene frames (green = reference localized, red = not localized, grey = not analysed);
+    <div class="note">Rows: scene frames (green = reference localized, red = not localized, grey = not analysed<!--__TRACKED_NOTE__-->);
       share of gaze samples mapped (bars); fixations on the reference image (ticks).
       Drag on the timeline to select a time range; the selection applies to the image, the heatmap and the numbers.</div>
   </section>
@@ -293,7 +293,7 @@ function row(label, id, value, text) {
 }
 function drawNumbers() {
   let nf = 0, na = 0, nl = 0;
-  for (let i = 0; i < FR.t.length; i++) if (inRange(FR.t[i])) { nf++; if (FR.c[i]) na++; if (FR.c[i] === 1) nl++; }
+  for (let i = 0; i < FR.t.length; i++) if (inRange(FR.t[i])) { nf++; if (FR.c[i]) na++; if (FR.c[i] === 1) nl++; }/*__TRACKED_COUNTS__*/
   let ng = 0, nm = 0, ni = 0;
   const counts = G.statuses.map(() => 0);
   for (let i = 0; i < G.t.length; i++) if (inRange(G.t[i])) {
@@ -303,9 +303,9 @@ function drawNumbers() {
   const dwell = ni * G.dt_ms / 1000;
   let h = row("scene frames", "frames-window", nf, fmt(nf)) +
     row("&nbsp;&nbsp;analysed", "frames-analysed", na, fmt(na) + pct(na, nf)) +
-    row("&nbsp;&nbsp;reference localized", "frames-localized", nl, fmt(nl) + pct(nl, na)) +
+    row("&nbsp;&nbsp;reference localized", "frames-localized", nl, fmt(nl) + pct(nl, na)) +/*__TRACKED_FRAMES_ROW__*/
     row("gaze samples", "gaze-window", ng, fmt(ng)) +
-    row("&nbsp;&nbsp;mapped", "gaze-mapped", nm, fmt(nm) + pct(nm, ng)) +
+    row("&nbsp;&nbsp;mapped", "gaze-mapped", nm, fmt(nm) + pct(nm, ng)) +/*__TRACKED_GAZE_ROW__*/
     row("&nbsp;&nbsp;on the image (of mapped)", "gaze-inside", ni, fmt(ni) + pct(ni, nm)) +
     row("&nbsp;&nbsp;dwell time on the image", "gaze-dwell-s", dwell, fmt(dwell, 2) + " s");
   if (F) {
@@ -336,7 +336,7 @@ function drawTimeline() {
   const scale = (t) => 60 + (wcss - 70) * (t - TMIN) / Math.max(1, TMAX - TMIN);
   const fw = Math.max(1, (wcss - 70) / Math.max(1, FR.t.length));
   for (let i = 0; i < FR.t.length; i++) {
-    x.fillStyle = ["#c9c7bf", "#0ca30c", "#d03b3b"][FR.c[i]];
+    x.fillStyle = ["#c9c7bf", "#0ca30c", "#d03b3b"/*__TRACKED_COLOUR__*/][FR.c[i]];
     x.fillRect(scale(FR.t[i]), 10, fw + 0.5, 18);
   }
   const bins = 200, mapped = new Array(bins).fill(0), tot = new Array(bins).fill(0);

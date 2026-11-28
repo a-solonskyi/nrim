@@ -17,6 +17,10 @@ for every gaze sample. Usable as a command-line tool / Python library and as a
 * Finds the reference image in every scene frame (SIFT features, MAGSAC++ homography on
   lens-undistorted coordinates) and **rejects** frames that fail any of seven quality criteria.
   No position is ever interpolated across, carried over from, or guessed for a rejected frame.
+* Optional, off by default (`--tracking`, plugin *Fill gaps*): short gaps (<= 10 frames between two
+  localized frames, e.g. motion blur during a head movement) are filled by optical-flow tracking from
+  both sides, only where every check passes; such frames have their own status `tracked` and every
+  gaze row and fixation says whether it used one (`docs/method.md` 2b).
 * Synchronises 200 Hz gaze with 30 Hz video by interpolating between the two bracketing frames.
 * Maps fixations through their own gaze samples, not through a single frame.
 * Flags gaze that probably lies on something covering the reference (`possibly occluded`).

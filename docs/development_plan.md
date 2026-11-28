@@ -277,6 +277,29 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   tolerance as localized ones (median <= 1 px, no error > 20 px), otherwise the defaults are
   tightened; then a check on a real recording by the user via the validation video.
 * Size: M. Model: Fable 5.2, xhigh.
+* **Done 2026-11-27** (`docs/testing.md` 1l): `src/neon_rim/tracking.py`; `neon-rim map --tracking`, `neon-rim batch
+  --tracking`, config section `tracking`, plugin setting *Fill gaps* with its "?" text; status `tracked` (never
+  `localized`), gaze column `mapped via tracked frame`, fixation column `tracked gaze samples`, tracking columns incl.
+  `detection status` in `frame_localizations.csv`; tracked frames amber in `report.html` (timeline, numbers) and in
+  `validation.mp4` (which then shows every frame). **Off by default, and it should stay off:** with the settings that
+  meet the tolerance it filled **no frame** of the synthetic benchmark (20 short gaps in motion blur, behind a hand or
+  at the edge of a look-away, all rejected with reasons) and none of the real recording (9 short gaps whose two sides
+  disagreed by 21-1,431 reference px); gaps in sharp frames are filled as accurately as localized frames.
+  Acceptance: 1 met after tightening (the first default, agreement within 1 scene px, tracked 2 frames with 1.8 / 2.6 px
+  median error -> agreement now in reference px, 2 px); 2 met (no tracked frame in look-away or negative control);
+  3 met (all outputs byte-identical to v0.4.0, both test environments); 4 measured: tracking into the frames skipped at
+  levels 2-3 brings the median close to level 5 (fast motion, level 3: 1.71 -> 0.76 px; level 5: 0.65 px) at 1.6-2.3x
+  the speed of level 5, but not the 95th percentile - no level changed (yours to decide); 5 done; 6: coverage 21.3 %
+  with and without tracking, inspection steps given to the user. Deviations: corners (Shi-Tomasi) instead of the
+  frames' SIFT inliers (the localized frames next to the real gaps had 25-45 inliers, too few to keep 25 tracked
+  points); agreement measured at the tracked points (not over the whole image) and in reference px; a gap is filled
+  only if both directions cross it and each meets the other side's localization (no frame filled from one side only);
+  frames before the first / after the last localized frame are never tracked; tracked frames are not cached
+  (recomputed by every export, < 1 s on the real recording); the plugin's outline, timeline row and *Locate* show
+  each frame's own localization; the bonus switch (`fill_skipped`) is for measurements only. Found on the way: during
+  quick head turns gaze between two frames is off by up to 29 px even through localized frames (synchronisation at
+  30 Hz), and the localized frames bordering such gaps had up to 5.5 scene px error - a limit of per-frame
+  localization, not of tracking.
 
 ---
 

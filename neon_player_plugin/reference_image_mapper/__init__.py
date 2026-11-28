@@ -6,7 +6,7 @@ Thin adapter around the ``neon_rim`` processing engine (vendored next to this fi
 * settings: reference image (checked in the background when selected: a warning with advice
   appears above the buttons if the image is unlikely or risky to be found), which part of the
   recording to analyse (export window / between two events / whole recording), gaze/frame
-  synchronisation, analysis
+  synchronisation, filling short gaps by tracking (export only), analysis
   resolution, validation video, heatmap palette / smoothing / opacity / background;
 * one compact row of buttons with a one-line status under it:
   - "Locate": localizes the reference image in the selected part of the recording as a
@@ -60,7 +60,7 @@ try:  # vendored copy (installed plugin)
     from .neon_rim.aoi import COLORS, aoi_path, contains, grid_aois, load_aois, parse_grid, polygon_area, rectangle, save_aois, unique_name
     from .neon_rim.camera import CameraModel
     from .neon_rim.checker import GOOD, check_file
-    from .neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
+    from .neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, TrackingConfig, config_hash
     from .neon_rim.config import HEATMAP_PALETTES, QUALITY_LEVELS
     from .neon_rim.help_texts import DOCS, HELP, help_markdown
     from .neon_rim.localization import LOCALIZED, FrameLocalizer, ReferenceModel
@@ -70,7 +70,7 @@ except ImportError:  # development: neon_rim installed as a package
     from neon_rim.aoi import COLORS, aoi_path, contains, grid_aois, load_aois, parse_grid, polygon_area, rectangle, save_aois, unique_name
     from neon_rim.camera import CameraModel
     from neon_rim.checker import GOOD, check_file
-    from neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, config_hash
+    from neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, TrackingConfig, config_hash
     from neon_rim.config import HEATMAP_PALETTES, QUALITY_LEVELS
     from neon_rim.help_texts import DOCS, HELP, help_markdown
     from neon_rim.localization import LOCALIZED, FrameLocalizer, ReferenceModel
@@ -890,6 +890,7 @@ class ReferenceImageMapperPlugin(Plugin):
         self._start_event = ""
         self._end_event = ""
         self._sync = SyncMethod.Interpolate
+        self._fill_gaps = False  # tracking into short gaps (export only; off by default, development plan 6)
         self._quality = 5
         self._cores = max(1, MAX_CORES - 1)  # leave one core free so the Mac stays responsive
         self._show_outline = True
@@ -1001,6 +1002,15 @@ class ReferenceImageMapperPlugin(Plugin):
     @sync.setter
     def sync(self, value: SyncMethod) -> None:
         self._sync = value
+
+    @property
+    @property_params(label="Fill gaps", widget=Help())
+    def fill_gaps(self) -> bool:
+        return self._fill_gaps
+
+    @fill_gaps.setter
+    def fill_gaps(self, value: bool) -> None:
+        self._fill_gaps = bool(value)
 
     @property
     @property_params(min=1, max=5, widget=Help())
@@ -1136,6 +1146,7 @@ class ReferenceImageMapperPlugin(Plugin):
             localizer=LocalizerConfig(scene_scale=QUALITY_LEVELS[self._quality][1]),
             mapping=MappingConfig(sync=self._sync.value, gaze_offset_px=offset),
             heatmap=self._heatmap,
+            tracking=TrackingConfig(enabled=self._fill_gaps),
         )
         if rec is not None and self.frame_step > 1:
             cfg = rim_pipeline.mapping_config_for_step(cfg, self.frame_step, np.asarray(rec.scene.time, dtype=np.int64))
@@ -1536,6 +1547,9 @@ class ReferenceImageMapperPlugin(Plugin):
             msg = (f"Export written to {out}\nReference image found in {loc['frames_localized']:,} of "
                    f"{loc['frames_analysed']:,} analysed frames; {gz['mapped']:,} of {gz['samples_in_window']:,} gaze samples mapped "
                    f"(speed/accuracy {self._quality}).")
+            if "frames_tracked" in loc:
+                msg += (f"\nFill gaps: {loc['frames_tracked']:,} frames tracked, {gz['mapped_via_tracked_frame']:,} gaze samples "
+                        "mapped via them (marked in the CSVs; amber in report.html and validation video).")
             if res.summary.get("aois"):
                 msg += f"\nAOI statistics for {res.summary['aois']['count']} AOIs: aoi_metrics.csv (table in the Reference view)."
             return {"message": msg, "output": str(out)}

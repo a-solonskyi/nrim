@@ -89,7 +89,7 @@ def load_participants(path: str | Path) -> pd.DataFrame:
     ids = df["recording id"]
     if (ids == "").any() or ids.duplicated().any():
         raise ValueError(f"{path}: 'recording id' must be filled and unique (duplicates: {sorted(set(ids[ids.duplicated()]))})")
-    taken = (set(data_dictionary()["column"]) | {"reference", "recording folder", "excluded"}) - {"recording id"}
+    taken = (set(data_dictionary(tracking=True)["column"]) | {"reference", "recording folder", "excluded"}) - {"recording id"}
     clash = [c for c in df.columns if c in taken]
     if clash:
         raise ValueError(f"{path}: column name(s) {clash} are already used in the outputs; rename them")
@@ -439,7 +439,7 @@ def run_study(
                      "unit": ("share of a participant's total" if pooling == "participant" else unit) + " per reference px^2",
                      "sigma_px": float(sigma)}
 
-    _write_csv(data_dictionary(), out / "data_dictionary.csv")
+    _write_csv(data_dictionary(tracking=cfg.tracking.enabled), out / "data_dictionary.csv")
     meta = {
         "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "neon_rim": __version__,
         "study": str(study), "references": [{"file": str(r), "aois": len(aois[r.stem])} for r in refs],

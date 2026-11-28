@@ -39,6 +39,7 @@ from .camera import CameraModel
 from .config import LocalizerConfig
 
 LOCALIZED = "localized"
+TRACKED = "tracked"  # homography from optical-flow tracking that passed every check (neon_rim.tracking); never "localized"
 #: Reasons for rejecting a frame, in the order in which they are tested.
 REJECTION_REASONS = (
     "too_few_keypoints",
