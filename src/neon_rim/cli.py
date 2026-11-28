@@ -71,7 +71,7 @@ def cmd_map(args) -> int:
         end_event=args.end_event, validation_video=not args.no_video, cache_dir=None if args.no_cache else "auto",
         workers=args.workers, missing_calibration=args.missing_calibration,
         allow_frame_count_mismatch=args.allow_frame_count_mismatch, progress=None if args.quiet else _progress_printer(),
-        frame_step=args.frame_step, aois=aois,
+        frame_step=args.frame_step, aois=aois, corrections=None if args.no_corrections else "auto",
     )
     s = res.summary
     loc, gz = s["localization"], s["gaze"]
@@ -87,6 +87,10 @@ def cmd_map(args) -> int:
         print(f"fixations mapped: {f['mapped']} / {f['fixations_in_window']}, inside reference image: {f['mapped_inside_reference']}")
     if s.get("aois"):
         print(f"AOIs: {s['aois']['count']} from {s['aois']['source']} -> aoi_metrics.csv, aoi_fixations.csv")
+    if s.get("corrections"):
+        c = s["corrections"]
+        print(f"corrections from {c['file']}: {c['frames_rejected']} frame detections rejected, {c['fixations_placed']} fixations "
+              f"placed by hand, {sum(c['not_applied'].values())} not applied -> corrections.csv")
     for w in s["recording"]["warnings"]:
         print(f"WARNING: {w}")
     print(f"outputs: {res.out_dir}  (check validation_frames.png / validation.mp4 before using the data)")
@@ -114,12 +118,15 @@ def cmd_frame(args) -> int:
     cache = Path(summary["localization"]["cache"]["dir"] or run_dir / ".cache")
     table = LocalizationTable.load(cache)
     fl = pd.read_csv(run_dir / "frame_localizations.csv")
-    if "detection status" in fl:  # export with tracking: frame statuses and homographies as exported (tracked frames)
+    if "detection status" in fl or "review" in fl:  # tracking / corrections: frame statuses and homographies as exported
         table.status = fl["localization status"].to_numpy(dtype=object)
         table.H = fl[[f"h{r}{c}" for r in (1, 2, 3) for c in (1, 2, 3)]].to_numpy(float).reshape(-1, 3, 3)
+    if "detection status" in fl:
         table.tracking = fl[list(LocalizationTable.TRACKING_COLUMNS)]
     gaze = pd.read_csv(run_dir / "gaze_mapped.csv")
-    renderer = ValidationRenderer(ref.image, FrameLocalizer(ref, rec.camera, cfg.localizer), table, gaze)
+    fix = run_dir / "fixations_mapped.csv"
+    fix = pd.read_csv(fix) if "review" in fl and fix.is_file() else None  # to mark fixations placed by hand
+    renderer = ValidationRenderer(ref.image, FrameLocalizer(ref, rec.camera, cfg.localizer), table, gaze, fix)
     wanted = set(args.frames)
     if args.time_s is not None:
         t = rec.frame_timestamps_ns[0] + int(args.time_s * 1e9)
@@ -170,7 +177,7 @@ def cmd_batch(args) -> int:
     try:
         meta = run_study(args.study, args.references, args.output, args.participants, cfg, args.level, args.workers,
                          args.start_event, args.end_event, args.missing_calibration, args.pooling, rules, not args.no_video,
-                         progress=None if args.quiet else _progress_printer(), echo=print)
+                         progress=None if args.quiet else _progress_printer(), echo=print, corrections=not args.no_corrections)
     except KeyboardInterrupt:
         print("interrupted: finished recordings are kept; run the same command again to continue", file=sys.stderr)
         return 130
@@ -240,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--tracking", action="store_true",
                    help="fill short gaps (<= 10 frames) by optical-flow tracking; such frames get status 'tracked', never "
                         "'localized' (off by default; settings in the config file, section 'tracking')")
+    m.add_argument("--no-corrections", action="store_true",
+                   help="ignore the reviewer's corrections (<reference image name>.corrections/<recording id>.jsonl, made in the plugin's Review fixations panel): the automatic result")
     m.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
     m.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error",
                    help="behaviour when the recording has no scene-camera calibration (default: error)")
@@ -298,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--min-mapping", type=float, metavar="PCT", help="exclusion rule: minimum gaze mapping coverage [%%]")
     b.add_argument("--require-calibration", action="store_true", help="exclusion rule: flag recordings without their own camera calibration")
     b.add_argument("--tracking", action="store_true", help="fill short gaps by optical-flow tracking, as 'neon-rim map --tracking'")
+    b.add_argument("--no-corrections", action="store_true",
+                   help="ignore the reviewer's corrections (<reference image name>.corrections/<recording id>.jsonl, made in the plugin's Review fixations panel): the automatic result")
     b.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
     b.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error")
     b.add_argument("--no-video", action="store_true", help="skip validation.mp4 per recording (contact sheet is still written)")

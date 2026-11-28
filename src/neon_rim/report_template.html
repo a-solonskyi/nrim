@@ -73,7 +73,7 @@ ul.files { columns:2; padding-left:18px; }
     </div>
     <h2>Coverage over time</h2>
     <canvas id="timeline"></canvas>
-    <div class="note">Rows: scene frames (green = reference localized, red = not localized, grey = not analysed<!--__TRACKED_NOTE__-->);
+    <div class="note">Rows: scene frames (green = reference localized, red = not localized, grey = not analysed<!--__TRACKED_NOTE__--><!--__REVIEW_NOTE__-->);
       share of gaze samples mapped (bars); fixations on the reference image (ticks).
       Drag on the timeline to select a time range; the selection applies to the image, the heatmap and the numbers.</div>
   </section>
@@ -100,7 +100,7 @@ ul.files { columns:2; padding-left:18px; }
   <p class="note">Times are seconds from the first scene frame of the analysed window. Unmapped gaze is unknown, not
     "not looking at the image". Heatmap colours are relative to the maximum of the current selection; the exact
     densities are in the <code>heatmap_*_density.npy</code> files. Fixations: only fully mapped fixations
-    (<code>mapping status = mapped</code>) on the image are drawn, as in the PNG figures.</p>
+    (<code>mapping status = mapped</code>) on the image are drawn, as in the PNG figures.<!--__REVIEW_FOOT__--></p>
 </div>
 <script>
 "use strict";
@@ -274,7 +274,7 @@ function drawScanpath() {
     const last = st.ph !== null && j === idx.length - 1;
     const c = el("circle", { cx: F.x[i], cy: F.y[i], r: r, fill: last ? "#eb6834" : "#2a78d6", "fill-opacity": 0.6,
                              stroke: "#fff", "stroke-width": lw, style: "cursor:pointer" });
-    c.addEventListener("mouseenter", () => showInfo(i));
+    c.addEventListener("mouseenter", () => showInfo(i));/*__REVIEW_MARK__*/
     if (label) {
       const t = el("text", { x: F.x[i], y: F.y[i], "font-size": 13 * u, "text-anchor": "middle", "dominant-baseline": "central",
                              fill: "#0b0b0b", stroke: "#fff", "stroke-width": 3 * u, "paint-order": "stroke", "pointer-events": "none" });
@@ -284,7 +284,7 @@ function drawScanpath() {
 }
 function showInfo(i) {
   $("info").innerHTML = "<b>Fixation " + F.id[i] + "</b><br>start " + fmt(F.t[i] / 1000, 2) + " s, duration " + fmt(F.dur[i], 0) +
-    " ms<br>mapped gaze samples: " + F.nm[i] + " of " + F.n[i] + "<br>position x " + fmt(F.x[i], 1) + ", y " + fmt(F.y[i], 1) + " px";
+    " ms<br>mapped gaze samples: " + F.nm[i] + " of " + F.n[i] + "<br>position x " + fmt(F.x[i], 1) + ", y " + fmt(F.y[i], 1) + " px";/*__REVIEW_INFO__*/
 }
 
 // ----------------------------------------------------------------------- numbers
@@ -293,7 +293,7 @@ function row(label, id, value, text) {
 }
 function drawNumbers() {
   let nf = 0, na = 0, nl = 0;
-  for (let i = 0; i < FR.t.length; i++) if (inRange(FR.t[i])) { nf++; if (FR.c[i]) na++; if (FR.c[i] === 1) nl++; }/*__TRACKED_COUNTS__*/
+  for (let i = 0; i < FR.t.length; i++) if (inRange(FR.t[i])) { nf++; if (FR.c[i]) na++; if (FR.c[i] === 1) nl++; }/*__TRACKED_COUNTS__*//*__REVIEW_COUNTS__*/
   let ng = 0, nm = 0, ni = 0;
   const counts = G.statuses.map(() => 0);
   for (let i = 0; i < G.t.length; i++) if (inRange(G.t[i])) {
@@ -303,20 +303,20 @@ function drawNumbers() {
   const dwell = ni * G.dt_ms / 1000;
   let h = row("scene frames", "frames-window", nf, fmt(nf)) +
     row("&nbsp;&nbsp;analysed", "frames-analysed", na, fmt(na) + pct(na, nf)) +
-    row("&nbsp;&nbsp;reference localized", "frames-localized", nl, fmt(nl) + pct(nl, na)) +/*__TRACKED_FRAMES_ROW__*/
+    row("&nbsp;&nbsp;reference localized", "frames-localized", nl, fmt(nl) + pct(nl, na)) +/*__TRACKED_FRAMES_ROW__*//*__REVIEW_FRAMES_ROW__*/
     row("gaze samples", "gaze-window", ng, fmt(ng)) +
     row("&nbsp;&nbsp;mapped", "gaze-mapped", nm, fmt(nm) + pct(nm, ng)) +/*__TRACKED_GAZE_ROW__*/
     row("&nbsp;&nbsp;on the image (of mapped)", "gaze-inside", ni, fmt(ni) + pct(ni, nm)) +
     row("&nbsp;&nbsp;dwell time on the image", "gaze-dwell-s", dwell, fmt(dwell, 2) + " s");
   if (F) {
-    let n = 0, m = 0, mi = 0, dur = 0;
+    let n = 0, m = 0, mi = 0, dur = 0/*__REVIEW_FIX_VAR__*/;
     for (let i = 0; i < F.t.length; i++) if (inRange(F.t[i])) {
-      n++; if (F.mapped[i]) { m++; if (F.in[i]) { mi++; dur += F.dur[i]; } }
+      n++; if (F.mapped[i]) { m++;/*__REVIEW_FIX_COUNT__*/ if (F.in[i]) { mi++; dur += F.dur[i]; } }
     }
     h += row("fixations (by start time)", "fix-window", n, fmt(n)) +
       row("&nbsp;&nbsp;mapped", "fix-mapped", m, fmt(m) + pct(m, n)) +
       row("&nbsp;&nbsp;on the image (of mapped)", "fix-inside", mi, fmt(mi) + pct(mi, m)) +
-      row("&nbsp;&nbsp;total duration on the image", "fix-dur-s", dur / 1000, fmt(dur / 1000, 2) + " s");
+      row("&nbsp;&nbsp;total duration on the image", "fix-dur-s", dur / 1000, fmt(dur / 1000, 2) + " s")/*__REVIEW_FIX_ROW__*/;
   }
   $("numbers").innerHTML = h;
   $("statuses").innerHTML = G.statuses.map((s, k) =>
@@ -336,7 +336,7 @@ function drawTimeline() {
   const scale = (t) => 60 + (wcss - 70) * (t - TMIN) / Math.max(1, TMAX - TMIN);
   const fw = Math.max(1, (wcss - 70) / Math.max(1, FR.t.length));
   for (let i = 0; i < FR.t.length; i++) {
-    x.fillStyle = ["#c9c7bf", "#0ca30c", "#d03b3b"/*__TRACKED_COLOUR__*/][FR.c[i]];
+    x.fillStyle = ["#c9c7bf", "#0ca30c", "#d03b3b"/*__TRACKED_COLOUR__*//*__REVIEW_COLOUR__*/][FR.c[i]];
     x.fillRect(scale(FR.t[i]), 10, fw + 0.5, 18);
   }
   const bins = 200, mapped = new Array(bins).fill(0), tot = new Array(bins).fill(0);

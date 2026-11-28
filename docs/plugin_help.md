@@ -1,4 +1,4 @@
-# Reference Image Mapper (planar) - help
+# Reference Image Mapper 2D - help
 
 ## Reference image
 
@@ -32,7 +32,7 @@ change any results. For a whole folder use `neon-rim check-references FOLDER` (H
 
 ## Analyse
 
-Which part of the recording *Locate* analyses.
+Which part of the recording the *start* button analyses.
 
 * **Export window** (default): between the trim marks of Neon Player's timeline. *Export* always
   uses the export window.
@@ -99,7 +99,7 @@ targets. Use 5 for final data; 1 only to find where the image appears.
 
 ## CPU cores
 
-CPU cores used by *Locate* and *Export*. More cores = faster; fewer keep the computer responsive.
+CPU cores used by the *start* and *export* buttons. More cores = faster; fewer keep the computer responsive.
 Default: all but one. Results do not depend on this setting.
 
 ## Show outline
@@ -151,32 +151,59 @@ greyscale so the colours stand out; **Colour** = light, faded colour image. Disp
 
 ## AOIs (areas of interest)
 
-Drawn in the *Reference view* window and saved at once next to the reference image as
+Drawn in the *AOI* window and saved at once next to the reference image as
 `<image name>.aois.json`; every *Export* (and `neon-rim map`) uses them.
 
-* **Pointer** (key **V**): click an AOI to select it, drag it to move it, drag a corner to reshape
-  it. **Delete** (or the delete key) removes the selected AOI.
+* **Pointer** (arrow icon, key **V**): click an AOI to select it, drag it to move it, drag a corner to reshape
+  it. **Delete** (bin icon, or the delete key) removes the selected AOI.
 * **Rectangle**: drag on the image. **Polygon**: click the corners; double-click, Enter or a click
   on the first corner closes it, Esc cancels.
 * Table: click the colour square to change the colour, double-click a name to rename it, or
-  right-click a row for *Rename*, *Colour...*, *Delete*. **Grid...** adds rows x columns of equal
-  cells; **Import...** adds the AOIs of another AOI file (for an image of the same size).
+  right-click a row for *Rename*, *Colour...*, *Delete*. **Grid** adds rows x columns of equal
+  cells; **Import** adds the AOIs of another AOI file (for an image of the same size).
 * A fixation is in an AOI if its mapped position lies inside or on the outline; overlapping AOIs
   all count it. Only mapped data are counted: unmapped time is unknown, not "not looking".
 * Table numbers (last *Export*, export window): fixations, time to the first fixation, total fixation
   time, gaze dwell, and dwell as % of *exposure* (time with mapped gaze). All metrics:
   `aoi_metrics.csv`; per fixation: `aoi_fixations.csv` (see `docs/output_format.md`).
 
+## Review fixations
+
+| key | what it does |
+|---|---|
+| **click** the picture | place the fixation there (or move it) |
+| **✓** in the list, or **A** | accept: the ring is where the person looked |
+| **✗** in the list, or **Shift+R** | reject the detection in all frames of the item |
+| **R** | reject the detection in the current frame only |
+| **C** | can't place: the fixation stays unmapped |
+| **N** / **Shift+N** | next / previous item |
+| **,** / **.** | one frame back / forward |
+| **Cmd+Z** | undo |
+| **F**, **-** / **+**, pinch | whole picture, zoom |
+
+Press the export button once first. The list is grouped by what to do: *Place by hand*, *Check the
+outline* (weak detection), *Check the position* (occluded or spread out), *Check the frames* (no
+fixation: judge the orange ring); finished items go to *Done*. Rings: blue = automatic, dashed violet =
+placed by hand, orange = gaze of the frame shown; gaze off the picture is drawn around it or as an arrow
+at the edge. Timeline row *Review*: a marker per item (filled = done).
+
+Saved at once in `<image name>.corrections/` next to the image, with your name (*File > Global
+settings*), time and reason. *Export* applies them (column `corrected`, `corrections.csv`) and keeps
+the automatic values; a fixation placed by hand counts for fixation numbers, not gaze dwell.
+Right-click the list: the fixation at the playhead, revert all.
+
 ## Buttons
 
-* **Locate**: finds the reference image in the part chosen under *Analyse* (background job).
+* **start** (triangle): finds the reference image in the part chosen under *Analyse* (background job).
   Progress shows on the scene video; a message reports the result. Results are saved every 20 s.
-* **Stop**: stops the running job. Work done so far is kept; *Locate* continues from there.
-* **Reference view**: opens a window with the reference image and the mapped gaze of the current
-  frame (follows playback). AOIs are drawn there; its table shows the AOI statistics of the last *Export*.
-* **Export** (or Neon Player's *Export all*): writes mapped gaze and fixation CSVs, heatmaps,
-  scanpath, validation images and AOI statistics for the **export window** to `<folder>/reference_image_mapper`.
-  Frames not yet localized are localized first. The gaze offset of the Gaze Data plugin is applied.
+* **stop** (square): stops the running job. Work done so far is kept; *start* continues from there.
+* **export** (arrow out of a tray; or Neon Player's *Export all*): writes mapped gaze and fixation CSVs,
+  heatmaps, scanpath, validation images and AOI statistics for the **export window** to
+  `<folder>/reference_image_mapper`. Frames not yet localized are localized first. The gaze offset of
+  the Gaze Data plugin is applied.
+* **AOI**: opens a window with the reference image and the mapped gaze of the current frame (follows
+  playback). AOIs are drawn there; its table shows the AOI statistics of the last *export*.
+* **Review fixations**: check and correct the mapping of the export window by hand, in a panel next to the video.
 * **Help** (plugin header): all of these explanations in one window.
 
 ## Documentation

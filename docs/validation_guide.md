@@ -23,7 +23,7 @@ python tools/install_plugin.py           # copies to ~/Pupil Labs/Neon Player/pl
 or `python tools/install_plugin.py --zip rim_plugin.zip` and unpack the zip into
 `~/Pupil Labs/Neon Player/plugins/` (on Windows `C:\Users\<you>\Pupil Labs\Neon Player\plugins\`).
 Restart Neon Player, open a recording, *Plugins -> Add/Remove* -> enable
-**Reference Image Mapper (planar)**. No packages are downloaded; if the plugin does not appear,
+**Reference Image Mapper 2D**. No packages are downloaded; if the plugin does not appear,
 check `~/Pupil Labs/Neon Player/logs/neon_player.log` for "Failed to import plugin module".
 
 ## 1. Record validation material (with the Neon device)
@@ -56,9 +56,9 @@ neon-rim map "/path/to/R3" reference.png -o results/R3 --no-video
 
 In Neon Player: select the reference image in the plugin settings, choose **Analyse**
 (*Export window* = between the timeline's trim marks; *Between two events* with a start and end event
-name; or *Whole recording*), press **Locate** (progress appears at the bottom of
-the scene video; **Stop** ends it, partial results are kept), then **Export** (or *Export all*). Results
-are in `<export folder>/reference_image_mapper/`. Use **Reference view** while playing
+name; or *Whole recording*), press **start** (the triangle; progress appears at the bottom of
+the scene video; **stop**, the square, ends it, partial results are kept), then **export** (or *Export all*). Results
+are in `<export folder>/reference_image_mapper/`. Use **AOI** while playing
 back to see the mapped gaze next to the scene.
 
 ## 3. Checks and acceptance criteria

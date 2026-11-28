@@ -39,6 +39,7 @@ OUTSIDE_WINDOW = "outside_window"  # scene frame lies outside the analysed time 
 BRACKET_NOT_LOCALIZED = "bracket_not_localized"  # interpolation: one of the two bracketing frames not localized
 
 NOT_PROCESSED = "not_processed"  # frame status: outside the analysed window / not decoded
+MANUAL = "manual"  # fixation mapping method: position placed by a reviewer (neon_rim.review)
 
 
 @dataclass
@@ -54,6 +55,7 @@ class LocalizationTable:
     ref_height: int
     meta: dict
     tracking: pd.DataFrame | None = None  # TRACKING_COLUMNS per frame once neon_rim.tracking has run (never cached)
+    review: np.ndarray | None = None  # per frame "", "accepted" or "rejected" once corrections are applied (never cached)
 
     METRIC_COLUMNS = (
         "keypoints", "matches", "inliers", "inlier ratio", "reprojection rmse [px]",
@@ -92,7 +94,8 @@ class LocalizationTable:
         return LocalizationTable(self.frame_timestamps_ns[idx], self.status[idx], self.H[idx],
                                  self.metrics.iloc[idx].reset_index(drop=True), self.grids[idx],
                                  self.ref_width, self.ref_height, self.meta,
-                                 None if self.tracking is None else self.tracking.iloc[idx].reset_index(drop=True))
+                                 None if self.tracking is None else self.tracking.iloc[idx].reset_index(drop=True),
+                                 None if self.review is None else self.review[idx])
 
     @property
     def localized(self) -> np.ndarray:
@@ -109,6 +112,8 @@ class LocalizationTable:
         if tr is not None:
             df["detection status"] = tr["detection status"].to_numpy()
         df["reference image localized"] = self.localized
+        if self.review is not None:  # only in exports with corrections
+            df["review"] = pd.Series(self.review, dtype="string").replace("", pd.NA)
         for c in self.METRIC_COLUMNS:
             df[c] = self.metrics[c].to_numpy()
         if tr is not None:

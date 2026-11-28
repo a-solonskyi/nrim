@@ -19,7 +19,8 @@ transforms gaze into the reference image's pixel coordinates.
 1. **Reference model** - SIFT features of the reference (analysed at a working size of at
    most 1280 px on the long side; coordinates are always reported in original pixels),
    RootSIFT descriptors, and a low-resolution greyscale copy for dense comparison **[design]**.
-2. **Per frame, independently** (no tracking, no temporal smoothing; optional gap filling: section 2b) **[design]**:
+2. **Per frame, independently** (no tracking, no temporal smoothing; optional gap filling: section 2b; optional review and
+   correction by a person: section 6c) **[design]**:
    1. SIFT keypoints in the scene frame (full resolution by default).
    2. Matching reference -> scene: Lowe's ratio test (0.8) and mutual nearest neighbours.
    3. The matched scene keypoints are **undistorted** with the recording's calibration.
@@ -203,6 +204,50 @@ direction of not inventing data:
 Checked against ground truth on a synthetic recording (`testing.md` 1i): all fixation-based
 metrics equal the true values exactly; gaze dwell exactly as well (no sample's mapping error exceeded
 its distance to an AOI outline).
+
+## 6c. Review and correction
+
+**[design]** (development plan 5; outputs in `output_format.md`, section "Review and corrections"). In Neon Player's
+*Review fixations* panel (button *Review fixations*; docked next to the video, timeline row *Review*) a person checks the doubtful parts of the export window and corrects them. A correction is a
+**human measurement**: the reviewer sees in the scene video where the gaze lies on the reference and clicks that point on
+the reference image, or judges that a frame's detection is wrong. It is never computed or guessed by the software, it is
+marked in every output row it changes (`corrected`, `mapping method` manual, status `rejected_in_review`), logged with
+reviewer, time and reason, reversible, and it never overwrites the automatic result (the localization cache is not
+changed; the automatic values stay in `fixations_mapped.csv`; `--no-corrections` gives the automatic export).
+
+* **Placing a fixation** gives the fixation one position; its gaze samples do **not** get that position (a click is one
+  point for 20-140 samples; giving each the same point would invent per-sample data, zero dispersion, point masses in the
+  gaze heatmap and extra exposure). Consequence: fixation metrics include hand-placed fixations, gaze dwell, the gaze
+  heatmap, AOI gaze dwell and exposure do not. Samples of a placed fixation that were mapped automatically are set to
+  `rejected_in_review`: the reviewer judged that mapping wrong.
+* **Rejecting a frame** removes its homography from the mapping exactly as a failed localization would (interpolated
+  samples next to it become `bracket_not_localized`).
+* An action applies only to the result it was made on (same reference pixels; same automatic frame / fixation values);
+  otherwise it is reported and its item is back in the list (*re-check*).
+
+**Review list** (`neon_rim/review.py`), computed from the automatic result, sorted by tier, then time; items that need a
+re-check first:
+
+| tier | item | default threshold |
+|---|---|---|
+| 1 | fixation not (fully) mapped while the reference was localized nearby | inside a gap of <= 2 s between localized frames, or <= 0.5 s from a localized frame |
+| 2 | mapped fixation through a doubtful frame | <= 30 inliers (25 needed), an isolated detection (run of <= 3 localized frames), or a tracked frame |
+| 3 | mapped fixation with doubtful gaze | > 50 % of its mapped samples *possibly occluded*, or dispersion > 2x the recording's median and > 1 % of the image's long side |
+| 4 | doubtful frames (as tier 2) without fixation samples | runs of such frames |
+| 5 | a fixation corrected via *Current* (at the playhead) that meets none of these | - |
+
+The thresholds are engineering choices, not calibrated. Dispersion is relative because reference px per scene px depend on
+the distance and the image's resolution (cat_study: median 32 px); the floor of 1 % keeps synthetic recordings (median
+0.3 px) from flagging 1-px fixations. **[measured, real recording]** cat_study, 1:40-2:45 (250 fixations, 51 mapped,
+416 of 1,953 frames localized): **39 items** - tier 1: 20 (15 not localized, 5 partially mapped, 4.3 s of fixations against
+9.3 s mapped; including the 9 fixations in the three gaps at frames 4184-4267), tier 2: 4, tier 3: 9, tier 4: 6 frame runs;
+each action is applied in 0.05 s. p004 (estimate from the screening, every 3rd frame at 50 %): about 5-15 items per image.
+
+Not offered: editing single gaze samples, also for tier 4 frames (their gaze is between fixations and moves within the
+frame, so there is no single point to click: the reviewer accepts or rejects the frame's detection by the ring of its gaze); a homography made by hand from clicked point pairs (a 4-point registration on a
+small, blurred target is not trustworthy); "not on the reference" as data (it would need a mapped status without a position:
+recorded as the verdict *cannot place* instead); a second reviewer and agreement statistics (Cohen's kappa; the log records
+the reviewer of every action, so this can be added later).
 
 ## 7. Limitations
 

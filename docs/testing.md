@@ -772,6 +772,152 @@ on a study (only that the flag reaches the study's settings; each recording is t
 apart with red-green colour blindness (validator: deutan Delta E 4.1); changing them would change every existing
 report, so it is left for a separate decision.
 
+## 1m. Review and correction (development plan 5, 2026-11-28)
+
+Design decided with the user before coding (2026-11-28, all eight recommendations accepted): fixation-only placements (its
+gaze samples are never given the clicked point); log next to the reference image (`<image name>.corrections/<recording
+id>.jsonl`, append-only, identified by recording id + reference SHA-256 + frame index/timestamp or fixation id/start); a
+correction is applied only to the automatic result it was made on (else *re-check*); queue in tiers; actions accept / reject
+frame(s) / place / cannot place / undo with fixed reasons + note; new columns only with a correction in effect; review in the
+existing *Reference view*; reviewer's name in *File > Global settings*; second reviewer and Cohen's kappa later.
+
+Changes: new `src/neon_rim/review.py` (log, `apply_corrections`, `review_queue`, `ReviewSession` without Qt); frame status
+`rejected_in_review` (`localization.py`), mapping method `manual` and the table's `review` column (`mapping.py`);
+`pipeline.map_recording` (the automatic result, shared by `run` and the plugin's review), `run(corrections="auto")`;
+`corrections.csv`, review columns and descriptions (`schema.py`), `corrected` / `corrected fixations` (`aoi.py`), dashed
+rings (`viz.py`), violet badge and rings (`validation.py`), placeholders filled only with corrections (`report.py`,
+`report_template.html`); CLI `--no-corrections` (map, batch), `neon-rim map` prints the corrections, `neon-rim frame` shows
+rejected frames and placed fixations as exported; batch: per-recording fingerprint includes the recording's logs. Plugin:
+*Review* mode in the *Reference view* (list, scene crop, reasons, note, buttons, keys A / R / Shift+R / C / N / Shift+N /
+, / . / Cmd+Z / F, click places, pinch / Cmd+scroll zoom), global setting *Reviewer*, "?" text *Review and corrections*
+(`help_texts.py` = `docs/plugin_help.md`). Docs: `method.md` 6c, `output_format.md` "Review and corrections" and the column
+tables, README.
+
+**Acceptance** (plan item 5 plus the additions agreed in the questions):
+
+| check | test | result |
+|---|---|---|
+| no log -> every output byte-identical to the current version (= neon-rim 0.4.0) | `tests/test_tracking.py::test_outputs_without_tracking_equal_v040` (unchanged digests) | passed, both environments |
+| undo restores the original exactly: after placing, rejecting and accepting, then undoing all, every file (incl. report.html, figures, validation.mp4) byte-identical to the automatic export; only `corrections.csv` and `summary.json` `corrections` remain (audit trail) | `test_undo_restores_automatic_outputs` | passed |
+| a fixation in a gap placed at its true position: fixation-based AOI metrics equal those of the fully localized recording; marked, automatic values kept, its samples never get the point | `test_place_fixation_in_gap_gives_ground_truth_aoi_metrics` | passed |
+| rejecting a correct frame unmaps exactly the samples mapped through it; homography kept; cache unchanged; `neon-rim frame` shows it violet | `test_reject_frame_unmaps_exactly_its_samples` | passed |
+| moving a mapped fixation: its own samples `rejected_in_review`, automatic position kept; validation view marks it | `test_move_fixation_rejects_its_samples` | passed |
+| changed reference image / automatic result -> not applied, reported, item first in the list as *re-check* | `test_stale_corrections_are_not_applied` | passed |
+| queue tiers 1-4, dispersion floor | `test_review_queue_tiers` | passed |
+| log: latest action per item, undo brings the previous back, unreadable line refused, reviewer required | `test_log_effective_undo_and_validation`, `test_session_accept_frames_and_cannot_place` | passed |
+| same log -> identical outputs from `neon-rim map` and `neon-rim batch`; `--no-corrections`; batch skips unchanged, re-runs a recording when its log changes; recordings only read | `test_map_and_batch_use_the_same_corrections` | passed |
+| report: placed fixations and rejected frames; numbers in headless Chrome equal `summary.json`; a report without corrections has none of it | `test_report_marks_corrections` | passed |
+| scripted Qt test of the Review panel: list grouped by tier, arrow keys, click = place, A, R and the reason menus (note), Cmd+Z, C, N / Shift+N, comma / period, Shift+R, Cmd+wheel zoom, - / Fit / +, F, the scene square, "?", *More* > fixation at the playhead, the frame's result in words, timeline row *Review* (markers, ring, tooltip, right-click); the log then applied by an export | `tests/test_plugin.py::test_review_panel` | passed (Neon Player env; also on the native macOS platform) |
+| the plugin's review computes exactly what its Export computes; refuses while frames of the export window are not analysed | `tests/test_plugin.py::test_review_session_equals_export` | passed (Neon Player env) |
+| Export in Neon Player's `--job` mode applies a log next to the image exactly as `neon-rim map` (gaze, fixations, frames, AOI metrics, corrections.csv byte-identical); plugin cache unchanged | `tests/test_plugin.py::test_headless_neon_player_jobs` (step 6) | passed (Neon Player env) |
+| every new column documented | `test_place_fixation_in_gap...` (headers vs `data_dictionary(review=True)`), `docs/output_format.md` | passed |
+
+Found on the way: (1) the first queue rule "dispersion > 2x the median" flagged 1-px fixations on synthetic data (median
+0.3 px); a floor of 1 % of the image's long side was added (cat_study: 28 px, below 2x its median of 32 px, so its count is
+unchanged). (2) With OpenCV 4.13 / that environment's pandas a homography read back from the cache CSV can differ by ~1 ulp
+from the in-memory one: tests compare runs made from the same cache; the product compares with a tolerance (1e-6 px; relative
+1e-9 for homographies), so a review made from the cache applies to an export without it.
+
+**Real recording** (`cat_study`, window 1:40-2:45 = `--start-ns 1795085885276000000 --end-ns 1795085950276000000`, level 5,
+localizations of a `neon-rim map` run in the scratch folder; the log in the scratch folder, not next to `cat.jpg`): the list has
+**39 items** - tier 1: 20 (15 not localized, 5 partially mapped; all 9 fixations of the three gaps at frames 4184-4267), tier 2:
+4, tier 3: 9, tier 4: 6 frame runs; building it 0.05 s, every action 0.05 s; an export with 6 frames rejected and one fixation
+placed: 40 gaze samples unmapped, nothing not applied; after *revert all* the CSVs equal the automatic export. Recording
+folder unchanged (53 entries, none modified on 2026-11-28; no `cat.corrections` folder).
+
+| suite | command | result |
+|---|---|---|
+| full suite, project `.venv` | `pytest` | **143 passed**, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
+| full suite, Neon Player env | `../neon-player-6.1.1/.venv/bin/python -m pytest` | **164 passed** (5 min 39 s; after the crash fix below) |
+
+**Crash fix (user's manual test, 2026-11-28):** pressing *Review* quit Neon Player (`EXC_BREAKPOINT`/SIGTRAP; macOS crash
+report: `QGuiApplication::setOverrideCursor` -> `QImage::toCGImage` -> `CGImageCreate`). Cause: the plugin set
+`Qt.WaitCursor` while building the list; with Neon Player's PySide 6.11 on macOS 27 creating that cursor kills the process
+(reproduced in a 10-line script: `WaitCursor` exit 133, `CrossCursor` and `BusyCursor` fine). The offscreen tests cannot
+see it. Fix: no wait cursor; the review panel shows "Preparing the review list..." instead. New test
+`test_review_toggle_handler` runs the plugin's real handler (the Qt test used its own) and guards against the cursor. The
+review tests also ran on the native macOS platform (`QT_QPA_PLATFORM=cocoa`): no crash; everything up to the first
+key press passed (Review on, list, crop, zoom, click to place). Key shortcuts cannot be tested that way: a window started
+from Terminal never becomes the active window, so window shortcuts do not fire (the AOI editor's older Delete-key test
+fails there for the same reason).
+
+**Review list fixes (user's manual test, 2026-11-28):** the "Why" text was cut by the row lines (Qt wraps long cell text
+onto two lines in one-line rows) - the list no longer wraps (full text in the tooltip); arrow keys in the list moved the
+selection without showing the item - the list now reacts to every change of the current row (click or keys), once per
+change. `test_review_mode` (now `test_review_panel`) checks both (Down / Up: the item is shown and the video seeks exactly once each). Suites after
+the fix: project `.venv` 143 passed, 2 skipped; Neon Player env 164 passed.
+
+Not checked: the Review mode in the real Neon Player window with a person (only offscreen, scripted; the user's manual test
+on cat_study and p004 is pending - steps in the session summary); trackpad pinch (only Cmd+wheel is scripted); the global
+*Reviewer* setting being saved by Neon Player across sessions (it is set on the plugin's global properties; if Neon Player
+does not save it, the name is asked again); p004 queue sizes (estimate only, from the screening); a study where reviewers
+correct many recordings (batch re-runs only the changed ones, tested with one).
+
+**Review panel and timeline row (user's choice after the manual test, 2026-11-28):** the user picked layout "A" (a panel
+docked next to the video) with the timeline row of layout "D" from four variants on a design canvas. *Review* is now its
+own button (two button rows; five in one row made the narrowest panel scroll sideways) instead of a mode of the AOI editor.
+The panel is docked with Neon Player's own `main_window.add_dock` as a tab beside the plugin settings, floatable and
+closable; Neon Player's settings dock has no title, so its tab is named "Plugins" while the Review tab exists (restored
+when Review closes); without a main window (scripted use) it is a window of its own (`test_review_button_opens_docked_panel`, with a
+stand-in main window built like Neon Player's). The timeline row draws one diamond per item in its tier's colour, filled
+when done, a ring around the item shown, a tooltip, and *Review this item* on right-click (`test_review_panel`, on a
+stand-in timeline that records the calls; Neon Player's `add_timeline_plot` / `register_data_point_action` read in
+neon-player 6.1.1). Both new UI tests also passed on the native macOS platform (`QT_QPA_PLATFORM=cocoa`): no crash, and
+the key presses worked there too. Rendered offscreen with cat_study (export window 1:40-2:45, a copy of the user's
+correction log): 39 items, fixation 553 shown as placed (dashed violet ring), fixation 560 "Frame 4214: not found: 11 of
+the 25 matching points needed. Found 1.1 s before and 0.2 s after." Suites: project `.venv` 143 passed, 2 skipped;
+Neon Player env 164 passed. Not checked: the panel inside the real Neon Player window (docking, floating, the timeline
+row's look) - the user's manual test.
+
+**Review panel, user's edit of "Idea 1" (2026-11-28):** after two small redesigns on the design canvas the user edited
+Idea 1 and asked for it. The panel now has no decision buttons and no reason or note fields: one line says what to do
+(click the picture to place, C to leave a fixation unmapped; A / R / Shift+R for mapped fixations and frames), the
+list is grouped by what to do (*Place by hand*, *Check the outline*, *Check the position*, *Check the frames*; *Re-check*
+first, finished items in a folded *Done*), only the current item's group and groups the reviewer opened are open, and
+the reasons are filled in (placed: *reference visible but not localized*, or *outline wrong* for a moved mapped
+fixation; can't place: *cannot tell*; rejected: *outline wrong*). A and C go on to the next item still to do; N /
+Shift+N follow the list order. Rarely needed actions (fixation at the playhead, revert all) are on the list's
+right-click menu. `test_review_panel` covers all of it (groups, folding, filled-in reasons, keys, the right-click menu,
+the timeline row); it also passed on the native macOS platform. Rendered offscreen with cat_study: *Place by hand* open
+with 19 to do, rows in words ("picture not found for 1.5 s around it"). Suites: project `.venv` 143 passed, 2 skipped;
+Neon Player env 164 passed.
+
+**Feedback round after the manual test of Idea 1 (2026-11-29):**
+
+* *Picture zoomed or empty, jumpy:* every item used to zoom 3x to its position; gaze mapped outside the picture (fixation
+  554, 576) then showed an empty view. Now every new item shows the whole picture (zoom only by the reviewer); a ring
+  outside the visible area is drawn smaller at the edge with an arrow towards it, and the hint says "It lies outside the
+  picture"; a thin frame shows where the picture ends.
+* *Check the frames:* the orange ring (gaze of the frame shown) gets a check mark (accept, = A) and a cross (reject these
+  frames, = Shift+R; then the next item); a mapped fixation's blue ring gets the check mark; a click on the picture of a
+  frames item places nothing and says why (its gaze is between fixations, `docs/method.md` 6c "Not offered"). Cause of the
+  missing ring on frame 4623 (user screenshot): with Sync = Interpolate an isolated detection maps no gaze (the frames on
+  both sides are needed: all 7 samples `bracket_not_localized`); the ring is now shown through that frame's own detection,
+  marked "display only" in the AOI window's line; exports are unchanged. Rendered with cat_study: frame 4623's gaze (on a
+  person's face in the video) lands in the leaves above the cat - the cross is the obvious answer.
+* "?" of the panel starts with a table of all keys; plugin renamed **Reference Image Mapper 2D** (Neon Player stores plugin
+  settings by class name, `app.py`, so the rename keeps them); start / stop / export are icon buttons (drawn in the button
+  text colour; names kept for screen readers and tooltips), *Reference view* is **AOI**, *Review* is **Review fixations**,
+  both equally wide.
+
+Tests: `test_review_panel` (whole picture for every item, check mark click accepts and moves on, frames item with gaze far
+outside: ring and both marks inside the view, cross rejects, click elsewhere logs nothing), `test_settings_panel_layout`
+(icons, names, equal widths), `test_isolated_frame_gaze_shown_through_its_own_detection`. Suites: project `.venv` 143 passed, 2 skipped;
+Neon Player env 165 passed. The four UI tests also passed twice on the native macOS platform (`QT_QPA_PLATFORM=cocoa`);
+there they first failed twice in the test itself: QTest turns two quick clicks into a double-click (the clicks are now
+spaced), and Qt's connect needs a weak-referenceable stand-in object.
+Not checked: the look of the icons and marks in the real (dark) Neon Player window - the user's manual test.
+
+**Second look in Neon Player (2026-11-29):** the check mark and cross on the picture hid behind the zoom buttons and the
+scene square (user screenshot, frame 4654: ring at the top edge). They are now buttons at the right end of the selected
+list row (that column was empty for items to do): check mark for a mapped fixation, check mark and cross for frames; only
+the selected row has them (the old ones are hidden at once: Qt deletes removed row widgets only later, a render first
+showed a stale check mark on fixation 576). AOI window: *Pointer* shows a mouse-pointer icon, *Delete* a bin (names kept
+for screen readers and tooltips); *Grid*, *Import*, *Colour* without "...". On the native platform the Review "?" text
+first needed a scroll bar (macOS fonts are wider than offscreen): shortened. Tests: `test_review_panel` (row buttons,
+only on the selected row, cross rejects, check mark accepts), `test_aoi_editor` (icons, names). Suites: project `.venv`
+143 passed, 2 skipped; Neon Player env 165 passed; the six UI tests passed on `QT_QPA_PLATFORM=cocoa`.
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

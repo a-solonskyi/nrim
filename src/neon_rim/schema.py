@@ -241,14 +241,74 @@ _TRACKING_COLUMNS = {
 }
 
 
-def data_dictionary(tracking: bool = False) -> pd.DataFrame:
-    """All output columns; ``tracking``: as in an export with tracking (extra columns and statuses)."""
+# Exports with corrections in effect (development plan 5): additions to descriptions and the extra columns
+_REVIEW_SUFFIX = {
+    ("gaze_mapped.csv", "mapping status"):
+        "; with corrections also rejected_in_review: the sample belongs to a fixation placed by hand by a reviewer and had "
+        "been mapped automatically (its automatic position is in an export without corrections)",
+    ("gaze_mapped.csv", "frame localization status"): "; with corrections also rejected_in_review (a reviewer rejected the frame's detection)",
+    ("fixations_mapped.csv", "mapping method"):
+        "; manual: position placed by a reviewer (corrections.csv): median = that position, dispersion and sample fractions "
+        "empty, its gaze samples are not mapped",
+    ("frame_localizations.csv", "localization status"): "; with corrections also rejected_in_review (a reviewer rejected the detection)",
+    ("frame_localizations.csv", "h11 .. h33"): "; frames rejected_in_review keep the rejected automatic homography (not used for mapping)",
+}
+_CORRECTED = ("corrected", "logical", "", "TRUE if a correction changed this row compared with the automatic result")
+_REVIEW_COLUMNS = {
+    ("gaze_mapped.csv", "gaze y [px]"): [(*_CORRECTED[:3],
+        "TRUE if a correction changed this row (mapping status or position) compared with the automatic result: the sample was "
+        "mapped through a frame rejected in review, or belongs to a fixation placed by hand")],
+    ("fixations_mapped.csv", "mean local image similarity"): [
+        (*_CORRECTED[:3], "TRUE if the fixation was placed by hand or changed by a frame rejection (status, method, position "
+                          "or mapped gaze samples differ from the automatic result)"),
+        ("automatic mapping status", "string", "", "'mapping status' of the automatic result (without corrections)"),
+        ("automatic fixation x [px]", "double", "reference px", "'fixation x [px]' of the automatic result; empty if it had none"),
+        ("automatic fixation y [px]", "double", "reference px", "as x")],
+    ("frame_localizations.csv", "reference image localized"): [
+        ("review", "string", "", "accepted / rejected by a reviewer (corrections.csv); empty if not reviewed")],
+    ("aoi_metrics.csv", "dwell share of exposure"): [
+        ("corrected fixations", "integer", "", "of 'fixations', those with corrected = TRUE in fixations_mapped.csv")],
+    ("aoi_fixations.csv", "aoi sample fraction"): [(*_CORRECTED[:3], "as in fixations_mapped.csv")],
+}
+_REVIEW_FILE = [
+    ("event id", "string", "", "identifier of the logged action"),
+    ("recording id", "string", "", "recording identifier"),
+    ("reference sha256", "string", "", "SHA-256 of the reference image's pixels when the action was taken (as summary.json)"),
+    ("item", "string", "", "frame | fixation"),
+    ("scene frame index", "integer", "", "frame actions: the frame"),
+    ("fixation id", "integer", "", "fixation actions: the fixation"),
+    ("timestamp [ns]", "integer (int64)", "ns, UTC epoch", "frame timestamp or fixation start (checked when applying)"),
+    ("action", "string", "", "accept | reject (frame detection) | place (fixation position) | cannot_place | undo"),
+    ("undoes", "string", "", "undo: the event id it undoes"),
+    ("original status", "string", "", "automatic status of the item when the action was taken"),
+    ("original x [px]", "double", "reference px", "fixations: automatic position then; empty if it had none"),
+    ("original y [px]", "double", "reference px", "as x"),
+    ("corrected status", "string", "", "reject: rejected_in_review; place: mapped; empty otherwise"),
+    ("corrected x [px]", "double", "reference px", "place: the position clicked by the reviewer"),
+    ("corrected y [px]", "double", "reference px", "as x"),
+    ("reviewer", "string", "", "name entered in the plugin (File > Global settings)"),
+    ("time [UTC]", "string", "", "when the action was taken (ISO 8601)"),
+    ("reason", "string", "", "chosen from a fixed list (docs/output_format.md, 'Review and corrections')"),
+    ("note", "string", "", "free text of the reviewer"),
+    ("in effect", "logical", "", "TRUE if the action is applied in this export (undo rows: TRUE)"),
+    ("not applied because", "string", "", "undone | replaced by a later action | reference image changed | automatic result changed | "
+     "frame not analysed in this export | fixation not in this export | frame not in this recording | other recording"),
+]
+
+
+def data_dictionary(tracking: bool = False, review: bool = False) -> pd.DataFrame:
+    """All output columns; ``tracking`` / ``review``: as in an export with tracking / with corrections in effect."""
     rows = []
     for r in _D:
         key = r[:2]
-        rows.append((*r[:4], _TRACKING_DESCRIPTIONS[key]) if tracking and key in _TRACKING_DESCRIPTIONS else r)
+        r = (*r[:4], _TRACKING_DESCRIPTIONS[key]) if tracking and key in _TRACKING_DESCRIPTIONS else r
+        rows.append((*r[:4], r[4] + _REVIEW_SUFFIX[key]) if review and key in _REVIEW_SUFFIX else r)
         if tracking:
             rows.extend((r[0], *c) for c in _TRACKING_COLUMNS.get(key, ()))
+        if review:
+            rows.extend((r[0], *c) for c in _REVIEW_COLUMNS.get(key, ()))
+    if review:
+        rows.extend(("corrections.csv", *c) for c in _REVIEW_FILE)
     return pd.DataFrame(rows, columns=["file", "column", "type", "unit", "description"])
 
 

@@ -40,6 +40,7 @@ from .mapping import (
     map_gaze,
 )
 from .recording import TS, Recording, RecordingError, load_recording
+from .review import apply_corrections, corrections_path, load_log
 from .schema import data_dictionary
 from .tracking import track_gaps
 from .validation import write_validation_outputs
@@ -367,9 +368,14 @@ def write_outputs(out_dir: Path, rec: Recording, reference_bgr: np.ndarray, refe
                   cfg: MapperConfig, table: LocalizationTable, localizer: FrameLocalizer, gaze: pd.DataFrame,
                   fixations: pd.DataFrame | None, validation_video: bool, progress: Progress | None = None,
                   aois: list[dict] | None = None, aoi_metrics: pd.DataFrame | None = None,
-                  aoi_fixations: pd.DataFrame | None = None) -> dict:
+                  aoi_fixations: pd.DataFrame | None = None, corrections: pd.DataFrame | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     files: dict = {}
+    (out_dir / "corrections.csv").unlink(missing_ok=True)  # never leave the log of an earlier export
+    if corrections is not None:
+        _write_csv(corrections, out_dir / "corrections.csv")
+        files["corrections.csv"] = len(corrections)
+    review = "corrected" in gaze.columns  # a correction changes the data (not only accepts, undone or not applied ones)
     _write_csv(gaze, out_dir / "gaze_mapped.csv")
     files["gaze_mapped.csv"] = len(gaze)
     if fixations is not None:
@@ -384,7 +390,7 @@ def write_outputs(out_dir: Path, rec: Recording, reference_bgr: np.ndarray, refe
         if df is not None:
             _write_csv(df, out_dir / name)
             files[name] = len(df)
-    _write_csv(data_dictionary(tracking=table.tracking is not None), out_dir / "data_dictionary.csv")
+    _write_csv(data_dictionary(tracking=table.tracking is not None, review=review), out_dir / "data_dictionary.csv")
     ext = reference_path.suffix.lower() if reference_path and reference_path.suffix.lower() in (".png", ".jpg", ".jpeg") else ".png"
     if reference_path and reference_path.suffix.lower() == ext:
         shutil.copyfile(reference_path, out_dir / f"reference_image{ext}")
@@ -412,7 +418,8 @@ def write_outputs(out_dir: Path, rec: Recording, reference_bgr: np.ndarray, refe
         _imwrite(out_dir / "scanpath.png", render_fixations(reference_bgr, fix_ok, scanpath=True, aois=aois))
         files["fixations.png"] = files["scanpath.png"] = int(len(fix_ok))
     vprog = (lambda k, n: progress("rendering validation views", k / n)) if progress else None
-    val = write_validation_outputs(rec, reference_bgr, localizer, table, gaze, out_dir, video=validation_video, progress=vprog)
+    val = write_validation_outputs(rec, reference_bgr, localizer, table, gaze, out_dir, video=validation_video, progress=vprog,
+                                   fixations=fixations if review else None)
     return {"files": files, "heatmaps": heatmaps, "validation": val}
 
 
@@ -442,6 +449,24 @@ def mapping_config_for_step(cfg: MapperConfig, frame_step: int, frame_timestamps
     return replace(cfg, mapping=replace(cfg.mapping, max_frame_offset_ms=round(need, 1)))
 
 
+def map_recording(rec: Recording, localizer: FrameLocalizer, table: LocalizationTable, cfg: MapperConfig,
+                  window: tuple[int, int] | None, frame_range: tuple[int, int], frame_step: int = 1,
+                  should_cancel: Callable[[], bool] | None = None, progress: Progress | None = None):
+    """Gap filling (if on), then gaze and fixations mapped through ``table``: the automatic result of an export, also used
+    by the plugin's review so that both compute exactly the same. Returns (table, tracking info, config used, gaze,
+    fixation input, fixations)."""
+    tracking_info = None
+    if cfg.tracking.enabled:  # a copy of the table: the cache keeps the frames' own localizations
+        table, tracking_info = track_gaps(rec, localizer, table, frame_range, cfg.tracking, should_cancel=should_cancel, progress=progress)
+    cfg = mapping_config_for_step(cfg, frame_step, rec.frame_timestamps_ns)
+    if progress:
+        progress("mapping gaze", 0.0)
+    gaze = map_gaze(rec.gaze, table, rec.camera, cfg.mapping, rec.recording_id, window)
+    fix_in = fixation_table(rec.gaze, rec.fixations)
+    fixations = map_fixations(fix_in, gaze, table, rec.camera, cfg.mapping, rec.recording_id, window)
+    return table, tracking_info, cfg, gaze, fix_in, fixations
+
+
 def check_output_location(out_dir: Path, recording_dir: Path) -> None:
     """Refuse output folders inside the recording, except Neon Player's own ``.neon_player`` folder."""
     o, r = Path(out_dir).resolve(), Path(recording_dir).resolve()
@@ -456,12 +481,15 @@ def run(
     missing_calibration: str = "error", allow_frame_count_mismatch: bool = False,
     progress: Progress | None = None, should_cancel: Callable[[], bool] | None = None,
     on_status: Callable[[dict], None] | None = None, frame_step: int = 1, aois: str | Path | list | None = "auto",
+    corrections: str | Path | None = "auto",
 ) -> RunResult:
     """Map a recording onto a reference image and write all outputs to ``out_dir``.
 
     ``cache_dir='auto'`` caches localizations in ``<out_dir>/.cache``; ``None`` disables caching.
     ``aois='auto'`` uses the reference image's AOI file (``<image name>.aois.json``) if it exists;
     or give an AOI file, a list of AOIs (e.g. ``aoi.grid_aois``), or ``None`` for no AOI statistics.
+    ``corrections='auto'`` applies the reviewer's log ``<image name>.corrections/<recording id>.jsonl`` if it exists
+    (``neon_rim.review``); or give a log file, or ``None`` for the automatic result.
     """
     t_start = time.perf_counter()
     cfg = cfg or MapperConfig()
@@ -485,15 +513,15 @@ def run(
     table, localizer, cache_info = get_localization(
         rec, ref_model, cfg, frame_range, Path(cache_dir) if cache_dir else None, workers, progress, should_cancel, on_status,
         frame_step)
-    tracking_info = None
-    if cfg.tracking.enabled:  # a copy of the table: the cache keeps the frames' own localizations
-        table, tracking_info = track_gaps(rec, localizer, table, frame_range, cfg.tracking, should_cancel=should_cancel, progress=progress)
-    cfg = mapping_config_for_step(cfg, frame_step, rec.frame_timestamps_ns)
-    if progress:
-        progress("mapping gaze", 0.0)
-    gaze = map_gaze(rec.gaze, table, rec.camera, cfg.mapping, rec.recording_id, window)
-    fix_in = fixation_table(rec.gaze, rec.fixations)
-    fixations = map_fixations(fix_in, gaze, table, rec.camera, cfg.mapping, rec.recording_id, window)
+    table, tracking_info, cfg, gaze, fix_in, fixations = map_recording(rec, localizer, table, cfg, window, frame_range, frame_step,
+                                                                        should_cancel, progress)
+    review = None
+    cpath = corrections_path(reference_path, rec.recording_id) if corrections == "auto" else Path(corrections) if corrections else None
+    events = load_log(cpath) if cpath is not None else []
+    if events:  # development plan 5; without a log (or with --no-corrections) the outputs are exactly as before
+        review = apply_corrections(events, rec, fix_in, table, cfg.mapping, window, ref_model.sha256, gaze, fixations)
+        if review.changed:
+            table, gaze, fixations = review.table, review.gaze, review.fixations
     aoi_metrics = aoi_fix = None
     if aoi_info is not None:
         lo = int(min(rec.frame_timestamps_ns[0], rec.gaze[TS].min()))
@@ -506,15 +534,18 @@ def run(
         progress("writing outputs", 0.0)
     t_out = time.perf_counter()
     outputs = write_outputs(out_dir, rec, ref_model.image, reference_path, cfg, table, localizer, gaze, fixations, validation_video, progress,
-                            aoi_list, aoi_metrics, aoi_fix)
+                            aoi_list, aoi_metrics, aoi_fix, None if review is None else review.log)
     if aoi_list:  # the AOIs used, kept with the results
         save_aois(out_dir / "aois.json", aoi_list, ref_model.width, ref_model.height, ref_model.sha256, reference_path.name)
-    summary = build_summary(rec, ref_model, reference_path, cfg, table, frame_range, window, gaze, fixations, cache_info, {
-        "frame_step": int(frame_step),
-        "aois": aoi_info,
-        "outputs": outputs,
-        "timing_seconds": {"total": round(time.perf_counter() - t_start, 2), "outputs": round(time.perf_counter() - t_out, 2)},
-    }, tracking_info)
+    extra = {"frame_step": int(frame_step), "aois": aoi_info, "outputs": outputs}
+    if review is not None:
+        extra["corrections"] = {"file": str(cpath)} | review.info
+    extra["timing_seconds"] = {"total": round(time.perf_counter() - t_start, 2), "outputs": round(time.perf_counter() - t_out, 2)}
+    summary = build_summary(rec, ref_model, reference_path, cfg, table, frame_range, window, gaze, fixations, cache_info, extra,
+                            tracking_info)
+    if review is not None and review.changed:
+        summary["method"] += ("; with corrections by a reviewer: frames 'rejected_in_review' and fixations placed by hand "
+                              "(mapping method 'manual'), marked in column 'corrected' and listed in corrections.csv")
     summary["outputs"]["report"] = write_report(out_dir, ref_model.image, gaze, fixations, table.to_frame(rec.recording_id),
                                                 frame_range, summary, cfg.heatmap, aoi_list, aoi_metrics)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
@@ -524,4 +555,5 @@ def run(
     return RunResult(out_dir, table, gaze, fixations, summary)
 
 
-__all__ = ["run", "RunResult", "get_localization", "localize_frames", "resolve_window", "Cancelled", "REJECTION_REASONS"]
+__all__ = ["run", "RunResult", "get_localization", "localize_frames", "map_recording", "resolve_window", "Cancelled",
+           "REJECTION_REASONS"]

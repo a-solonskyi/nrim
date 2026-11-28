@@ -40,6 +40,7 @@ from .config import LocalizerConfig
 
 LOCALIZED = "localized"
 TRACKED = "tracked"  # homography from optical-flow tracking that passed every check (neon_rim.tracking); never "localized"
+REJECTED = "rejected_in_review"  # a reviewer rejected the frame's detection (neon_rim.review); its homography is kept, not used
 #: Reasons for rejecting a frame, in the order in which they are tested.
 REJECTION_REASONS = (
     "too_few_keypoints",

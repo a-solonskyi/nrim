@@ -21,6 +21,11 @@ for every gaze sample. Usable as a command-line tool / Python library and as a
   localized frames, e.g. motion blur during a head movement) are filled by optical-flow tracking from
   both sides, only where every check passes; such frames have their own status `tracked` and every
   gaze row and fixation says whether it used one (`docs/method.md` 2b).
+* **Review and correction** in Neon Player (button *Review fixations*: a panel docked next to the video, and a
+  timeline row with a marker per item): doubtful frames and fixations sorted by doubt; reject a frame's detection, place a fixation by hand, accept. Every correction is a
+  logged human measurement (reviewer, time, reason; `<image name>.corrections/`), reversible, marked in
+  every output row it changes (`corrected`, `corrections.csv`), and never overwrites the automatic result
+  (`--no-corrections`; `docs/method.md` 6c).
 * Synchronises 200 Hz gaze with 30 Hz video by interpolating between the two bracketing frames.
 * Maps fixations through their own gaze samples, not through a single frame.
 * Flags gaze that probably lies on something covering the reference (`possibly occluded`).
@@ -76,16 +81,17 @@ video via PyAV), `test`. After installation no network access is needed.
 python tools/install_plugin.py            # -> ~/Pupil Labs/Neon Player/plugins/reference_image_mapper
 ```
 
-Restart Neon Player, enable **Reference Image Mapper (planar)** under *Plugins*, choose the
+Restart Neon Player, enable **Reference Image Mapper 2D** under *Plugins*, choose the
 reference image (the file dialog shows image files only) and what to **Analyse** (*Export window* =
 between the trim marks of the timeline, *Between two events* = from the first *start event* to the
 next *end event* - the two event fields appear only for this choice - or *Whole recording*),
 set **Speed vs accuracy** (5 = every frame at full resolution ... 1 = every 6th frame at half
 resolution, ~14x faster, screening only; measured trade-offs in `docs/method.md` 3b) and **CPU cores**.
-The buttons sit in one row: **Locate** | **Stop** | **Reference view** | **Export** (or *Export all*),
-with a one-line status under them. Press **Locate**, then **Export**. Progress is shown at the
+The buttons sit in two rows: **start** (triangle) | **stop** (square) | **export** (arrow out of a tray; or
+*Export all*), and below them **AOI** | **Review fixations**, with a one-line status under them. Press
+**start**, then **export**. Progress is shown at the
 bottom of the scene video (the box hides ~15 s after a job ends; switch it off with *Status on
-video*); **Stop** ends a running job (results are saved every 20 s and the next run continues from
+video*); **stop** ends a running job (results are saved every 20 s and the next run continues from
 there); a message reports the result or the error when the job ends. A **?** next to every
 setting (and under the buttons) explains it in a pop-up (its x, Esc or a click elsewhere closes it); **Help** in the plugin's title bar shows all
 explanations with links to the docs (same texts: [`docs/plugin_help.md`](docs/plugin_help.md)).

@@ -18,8 +18,8 @@ import numpy as np
 import pandas as pd
 
 from .config import HEATMAP_PALETTES, HeatmapConfig
-from .localization import LOCALIZED, TRACKED
-from .mapping import MAPPED, NOT_PROCESSED
+from .localization import LOCALIZED, REJECTED, TRACKED
+from .mapping import MANUAL, MAPPED, NOT_PROCESSED
 from .viz import _lut
 
 logger = logging.getLogger(__name__)
@@ -27,7 +27,7 @@ TEMPLATE = Path(__file__).with_name("report_template.html")
 SIZE_TARGET = 15e6  # bytes (development plan 4c)
 MAX_IMAGE_SIDE = 2000  # embedded reference image (display only; coordinates stay in original reference px)
 LINKED_FILES = ("gaze_mapped.csv", "fixations_mapped.csv", "frame_localizations.csv", "summary.json", "data_dictionary.csv",
-                "aoi_metrics.csv", "aoi_fixations.csv", "aois.json",
+                "aoi_metrics.csv", "aoi_fixations.csv", "aois.json", "corrections.csv",
                 "heatmap_fixation_duration.png", "heatmap_fixation_count.png", "heatmap_gaze.png", "scanpath.png",
                 "validation_frames.png", "validation.mp4")
 # Tracked frames in the page (development plan 6): filled in only for exports with tracking, so that the page of an
@@ -39,6 +39,19 @@ TRACKING_PAGE = {
     "/*__TRACKED_FRAMES_ROW__*/": '\n    row("&nbsp;&nbsp;tracked (gaps filled)", "frames-tracked", nt, fmt(nt) + pct(nt, na)) +',
     "/*__TRACKED_GAZE_ROW__*/": '\n    row("&nbsp;&nbsp;&nbsp;&nbsp;via tracked frames", "gaze-tracked", nv, fmt(nv) + pct(nv, nm)) +',
     "/*__TRACKED_COLOUR__*/": ', "#fbb315"',
+}
+# Corrections by a reviewer (development plan 5): filled in only when a correction is in effect (frame code 4 = rejected
+# in review; violet as in the validation views); without one the page stays byte-identical
+REVIEW_PAGE = {
+    "<!--__REVIEW_NOTE__-->": ", violet = detection rejected in review",
+    "<!--__REVIEW_FOOT__-->": " Dashed violet rings: fixations placed by hand by a reviewer (<code>corrections.csv</code>).",
+    "/*__REVIEW_MARK__*/": '\n    if (F.man[i]) { c.setAttribute("stroke", "#8f4fd1"); c.setAttribute("stroke-dasharray", 5 * u + " " + 4 * u); }',
+    "/*__REVIEW_INFO__*/": '\n  if (F.man[i]) $("info").innerHTML += "<br><b>placed by hand</b> by a reviewer (see corrections.csv)";',
+    "/*__REVIEW_COUNTS__*/": "\n  let nr = 0;\n  for (let i = 0; i < FR.t.length; i++) if (inRange(FR.t[i]) && FR.c[i] === 4) nr++;",
+    "/*__REVIEW_FRAMES_ROW__*/": '\n    row("&nbsp;&nbsp;rejected in review", "frames-rejected", nr, fmt(nr) + pct(nr, na)) +',
+    "/*__REVIEW_FIX_VAR__*/": ", nh = 0",
+    "/*__REVIEW_FIX_COUNT__*/": " if (F.man[i]) nh++;",
+    "/*__REVIEW_FIX_ROW__*/": ' +\n      row("&nbsp;&nbsp;placed by hand (of mapped)", "fix-hand", nh, fmt(nh) + pct(nh, m))',
 }
 
 
@@ -71,6 +84,7 @@ def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.Dat
     def rel_ms(ns) -> list:  # integer ns -> integer ms, exact before conversion to float
         return [int(v) for v in np.round((np.asarray(ns, dtype=np.int64) - t0) / 1e6)]
 
+    review = "corrected" in gaze.columns  # a correction is in effect
     gw = gaze[gaze["mapping status"] != "outside_window"]
     statuses = sorted(gw["mapping status"].unique().tolist(), key=lambda s: (s != MAPPED, s))
     mapped = (gw["mapping status"] == MAPPED).to_numpy()
@@ -97,8 +111,9 @@ def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.Dat
             "in": _bool(gw["gaze detected in reference image"]),
         },
         "fixations": None,
-        "frames": {"t": rel_ms(fr["timestamp [ns]"]),  # 0 not analysed, 1 localized, 2 rejected, 3 tracked
-                   "c": [0 if v == NOT_PROCESSED else 1 if v == LOCALIZED else 3 if v == TRACKED else 2 for v in fst]},
+        "frames": {"t": rel_ms(fr["timestamp [ns]"]),  # 0 not analysed, 1 localized, 2 rejected, 3 tracked, 4 rejected in review
+                   "c": [0 if v == NOT_PROCESSED else 1 if v == LOCALIZED else 3 if v == TRACKED else 4 if v == REJECTED else 2
+                         for v in fst]},
         "heatmap": {
             "palette": heatmap.palette, "opacity": heatmap.max_alpha, "background": heatmap.background,
             "sigma_px": float(heatmap.sigma_px if heatmap.sigma_px else heatmap.sigma_frac * max(w, h)),
@@ -115,7 +130,9 @@ def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.Dat
             "share_exposure": _col(aoi_metrics["dwell share of exposure"]),
             "exposure_ms": _col(aoi_metrics["exposure [ms]"].iloc[:1])[0] if len(aoi_metrics) else None,
         },
-        "files": [f for f in LINKED_FILES if (out_dir / f).exists() or f == "summary.json"],  # summary.json is written after the report
+        # summary.json is written after the report; corrections.csv only if a correction is in effect (so that a page after
+        # undoing every correction equals the one without corrections)
+        "files": [f for f in LINKED_FILES if ((out_dir / f).exists() and (f != "corrections.csv" or review)) or f == "summary.json"],
     }
     if "mapped via tracked frame" in gw:
         data["gaze"]["tr"] = _bool(gw["mapped via tracked frame"])
@@ -132,6 +149,8 @@ def report_data(reference_bgr: np.ndarray, gaze: pd.DataFrame, fixations: pd.Dat
             "n": [int(v) for v in f["gaze samples"].fillna(0)],
             "nm": [int(v) for v in f["mapped gaze samples"].fillna(0)],
         }
+        if review:
+            data["fixations"]["man"] = [int(v == MANUAL) for v in f["mapping method"]]
     return data
 
 
@@ -144,6 +163,11 @@ def write_report(out_dir: Path, reference_bgr: np.ndarray, gaze: pd.DataFrame, f
     html = TEMPLATE.read_text(encoding="utf-8")
     for key, code in TRACKING_PAGE.items():
         html = html.replace(key, code if "tr" in data["gaze"] else "", 1)
+    review = "corrected" in gaze.columns
+    for key, code in REVIEW_PAGE.items():
+        html = html.replace(key, code if review else "", 1)
+    colour = ("" if "tr" in data["gaze"] else ', "#fbb315"') + ', "#8f4fd1"'  # frame code 4 (code 3 = tracked, if absent)
+    html = html.replace("/*__REVIEW_COLOUR__*/", colour if review else "", 1)
     html = html.replace("/*__DATA__*/null", payload, 1)
     path = out_dir / "report.html"
     path.write_text(html, encoding="utf-8")

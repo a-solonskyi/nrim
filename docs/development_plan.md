@@ -259,6 +259,20 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   undo restores the original exactly; manual test by the user on p004.
 * Size: L. Model: Opus 5.5 high (Fable 5.2 high if the interaction logic gets complicated).
   Benefits from item 1 (corrections change AOI metrics).
+* **Done 2026-11-28** (`docs/testing.md` 1m), user's manual test on p004 / cat_study pending: `src/neon_rim/review.py`,
+  plugin button *Review fixations* (a panel docked into Neon Player's window, layout "A" of the design canvas; timeline row *Review*,
+  layout "D"; both chosen by the user after the first manual test), `corrections.csv`, columns `corrected` (gaze, fixations, AOI fixations),
+  `automatic mapping status` / `automatic fixation x/y [px]`, `review` (frames), `corrected fixations` (AOI metrics), frame
+  status and gaze status `rejected_in_review`, mapping method `manual`, `--no-corrections` (map, batch); method in
+  `docs/method.md` 6c. Design agreed with the user before coding (eight questions, all recommendations accepted). Acceptance
+  met: scripted Qt tests of accept / reject / place (move and add) / cannot place / undo and the keys; exports with and
+  without corrections; undo restores every data file and figure byte for byte (audit trail kept); no log = outputs unchanged.
+  Side by side as the plan asks: the panel docks next to Neon Player's video (scene, outline, gaze) and shows the reference
+  (positions) plus a 1:1 square of the scene around the gaze; it can also float as its own window. Deviations: corrections are logged per recording x reference image next to
+  the image (not in the recording); a placed fixation counts for fixation metrics only (its gaze samples are not mapped);
+  an action applies only to the automatic result it was made on (else *re-check*); queue thresholds as in `method.md` 6c,
+  with a dispersion floor of 1 % of the image (added after the synthetic test). The optional second reviewer / Cohen's
+  kappa is not implemented (the log records every action's reviewer).
 
 ---
 

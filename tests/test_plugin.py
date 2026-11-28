@@ -11,7 +11,9 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pandas as pd
 import pytest
@@ -19,6 +21,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 pytest.importorskip("pupil_labs.neon_player", reason="Neon Player not installed")
 pytestmark = pytest.mark.neon_player
+from neon_rim.pipeline import run as rim_run  # noqa: E402
+from test_review import gap  # noqa: E402,F401 - fixture: a fixation in a gap of the e2e recording
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +46,7 @@ def test_plugin_class_is_registered(plugin_module):
                  "show_outline", "show_status_on_video", "export_validation_video", "job_controls",
                  "heatmap_palette", "heatmap_smoothing", "heatmap_opacity", "heatmap_background"):
         assert isinstance(getattr(cls, prop), property)
-    for act in ("locate_reference_image", "stop", "show_reference_view", "export"):  # buttons in JobControls
+    for act in ("locate_reference_image", "stop", "show_reference_view", "show_review", "export"):  # buttons in JobControls
         assert callable(getattr(cls, act))
     assert not getattr(cls, "_actions", {})  # no large "title + button" action blocks
     assert callable(cls.bg_localize) and callable(cls.bg_export)
@@ -71,6 +75,7 @@ def test_settings_panel_layout(plugin_module):
     """Development plan 4d: compact button row, readable labels, event fields only for 'between events'."""
     import time
 
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QToolButton
     from qt_property_widgets.widgets import PropertyForm
 
@@ -83,8 +88,12 @@ def test_settings_panel_layout(plugin_module):
     w, labels = form.property_widgets, {name: form._widget_labels[wd].text() for name, wd in form.property_widgets.items() if wd in form._widget_labels}
 
     ctl = w["job_controls"]
-    assert [b.text() for b in ctl.buttons.values()] == ["Locate", "Stop", "Reference view", "Export"]
-    assert all(b.toolTip() for b in ctl.buttons.values())
+    assert [b.text() for b in ctl.buttons.values()] == ["Locate", "Stop", "Export", "AOI", "Review fixations"]
+    assert all(b.toolTip() and b.accessibleName() == b.text() for b in ctl.buttons.values())
+    b = list(ctl.buttons.values())
+    assert all(not x.icon().isNull() and x.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly for x in b[:3])  # start/stop/export
+    assert all(x.icon().isNull() for x in b[3:]) and b[3].width() == b[4].width()  # AOI and Review fixations: equally wide
+    assert mod.ReferenceImageMapperPlugin.label == "Reference Image Mapper 2D"
     assert labels["cpu_cores"] == "CPU cores" and labels["export_validation_video"] == "Validation video" and "job_controls" not in labels and "frame_step" not in w
     items = lambda name: [w[name].widget.itemText(i) for i in range(w[name].widget.count())]  # noqa: E731
     assert items("analyse") == ["Export window", "Between two events", "Whole recording"]
@@ -157,7 +166,8 @@ def test_help_buttons_explain_every_control(plugin_module):
          lambda: (form.activateWindow(), QApplication.processEvents())][len(keys) % 3]()
         assert not pop.isVisible(), name
         keys.add("buttons" if name == "job_controls" else name)
-    assert keys | {"aois"} == set(mod.HELP)  # every text is used, every control has one ("aois": Reference view, test_aoi_editor)
+    assert keys | {"aois", "review"} == set(mod.HELP)  # every text is used, every control has one (Reference view: test_aoi_editor,
+    # Review panel: test_review_panel)
     assert p.header_action.name == "Help"
     p.header_action.callback()
     whole = mod.HelpWindow.instance.toPlainText()
@@ -303,6 +313,9 @@ def test_aoi_editor(plugin_module, tmp_path, monkeypatch):
     left = Qt.MouseButton.LeftButton
 
     assert v.mode_buttons[""].isChecked() and c.mode == ""  # starts with the pointer
+    assert list(v.buttons) == ["Grid", "Import", "Colour", "Delete"]  # no "..." (user, 2026-11-29)
+    for b in (v.mode_buttons[""], v.buttons["Delete"]):  # icons: mouse pointer, bin; the name for screen readers
+        assert not b.icon().isNull() and b.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and b.accessibleName()
     v.mode_buttons["rectangle"].click()  # drag a rectangle
     QTest.mousePress(c, left, pos=at(20, 30))
     QTest.mouseMove(c, at(80, 90))
@@ -486,6 +499,313 @@ def test_aoi_statistics_from_export(plugin_module, tmp_path):
     assert p._aoi_stats is None
 
 
+def test_review_panel(plugin_module, e2e_recording, gap, tmp_path):
+    """Plan item 5, layout: the user's own edit of "Idea 1" - list grouped by what to do (only the current group open, finished
+    items in Done), one line that says what to do, no decision buttons: click places, keys A, C, R, Shift+R, N, Shift+N, comma,
+    period, Cmd+Z, F; the reasons are filled in. Zoom, the scene square, the right-click menu; everything is logged and an
+    export applies it. Plus the timeline row "Review" (variant D) on a stand-in for Neon Player's timeline."""
+    from types import MethodType, SimpleNamespace
+
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QColor, QImage, QWheelEvent
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QToolButton
+
+    from neon_rim.review import effective, load_log
+    from test_review import run_with, session
+
+    mod = plugin_module
+    log = tmp_path / "log.jsonl"
+    s = session(e2e_recording.cloud_dir, e2e_recording.reference_path, gap["table"], log)
+    s.reviewer = ""
+    img = cv2.imread(str(e2e_recording.reference_path))
+    v = mod.ReviewPanel(img, tmp_path / "poster.aois.json", "poster.png")
+    seeks, steps, changed = [], [], []
+    v.changed.connect(lambda: changed.append(1))
+    t0 = int(s.table.frame_timestamps_ns[0])
+    v.show()
+    v.activateWindow()
+    QApplication.processEvents()
+    c = v.canvas
+    key = lambda k, mods=Qt.KeyboardModifier.NoModifier: QTest.keyClick(c, k, mods)  # noqa: E731
+    heads = lambda: [v.tree.topLevelItem(i) for i in range(v.tree.topLevelItemCount())]  # noqa: E731
+    v.set_session(s, t0, seeks.append, steps.append, lambda: "tester", lambda ts: gap["fid"])
+    assert len(v.rows) == len(s.queue) > 1 and v.k == v.order[0] == 0 and seeks == [s.queue[0]["start timestamp [ns]"]] and changed
+    title, desc, _ = mod.GROUPS[s.queue[0]["tier"]]
+    assert heads()[0].text(0) == f"{title.upper()}\t{desc}" and "\n" in v.rows[0].text(0)  # group title; two-line rows
+    assert [h.isExpanded() for h in heads()] == [h is v.rows[0].parent() for h in heads()]  # only the current group open
+    assert v.done_label.text() == f"0 of {len(s.queue)} done" and v.task.text() in ("Review fixations", "Review frames")
+    assert c.zoom == 1.0 and c.center is None  # always the whole picture: no zooming to each item (it made the view jump)
+    assert mod.plain_why("not_localized, inside a 1.5 s gap between localized frames") == "picture not found for 1.5 s around it"
+    assert mod.plain_why("partially_mapped, reference localized 0.4 s away") == "partly mapped; picture found 0.4 s away"
+    QTest.keyClick(v.tree, Qt.Key.Key_Down)  # arrow keys show the item, as a click does
+    if v.k == 0:
+        QTest.keyClick(v.tree, Qt.Key.Key_Down)  # the first press landed on a group title
+    assert v.k == v.order[1] and seeks[-1] == s.queue[v.k]["start timestamp [ns]"]
+    for _ in range(2):  # at most one group title in between
+        if v.k != 0:
+            QTest.keyClick(v.tree, Qt.Key.Key_Up)
+    assert v.k == 0 and len(seeks) == 3
+
+    k_gap = next(j for j, it in enumerate(s.queue) if it["fixation id"] == gap["fid"])
+    v.review_select(k_gap)
+    auto = s.row(gap["fid"], "automatic")["mapping status"]
+    assert v.item_label.text().startswith("Is the blue ring" if auto == "mapped" else "Click the picture to place it")
+    gx, gy = gap["gt"]
+    c.look_at(gx, gy, 3.0)
+    QTest.mouseClick(c, Qt.MouseButton.LeftButton, pos=c.to_widget(gx, gy).toPoint())  # click = place
+    e = effective(load_log(log))[("fixation", gap["fid"])]
+    assert e["action"] == "place" and e["reviewer"] == "tester" and e["note"] == ""
+    assert e["reason"] == mod.REASONS["place"][1 if auto == "mapped" else 0]  # filled in: moved / not localized
+    tol = 1.0 / c._fit()[0]
+    assert abs(e["corrected"]["x"] - gx) <= tol and abs(e["corrected"]["y"] - gy) <= tol
+    assert v.rows[v.k].parent().text(0).startswith("DONE\t") and v.rows[v.k].text(1) == "placed" and c.marks["placed"] is not None
+    assert v.done_label.text().startswith("1 of") and v.k == k_gap  # placing keeps the item shown (to adjust it)
+
+    v.update_frame(gap["hi"], int(s.table.frame_timestamps_ns[gap["hi"]]), np.zeros((0, 2)), None)  # Neon Player's frame
+    key(Qt.Key.Key_R)  # reject the detection in this frame
+    e = effective(load_log(log))[("frame", gap["hi"])]
+    assert e["action"] == "reject" and e["reason"] == mod.REASONS["reject"][0]
+    key(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)  # undo (Cmd+Z on the Mac)
+    assert ("frame", gap["hi"]) not in effective(load_log(log))
+
+    other = next(j for j, it in enumerate(s.queue) if it["kind"] == "fixation" and it["fixation id"] != gap["fid"])
+    v.review_select(other)
+    fid = s.queue[v.k]["fixation id"]
+    key(Qt.Key.Key_A)  # accept, then the next item still to do
+    assert effective(load_log(log))[("fixation", fid)]["action"] == "accept"
+    assert v.k != other and s.state(s.queue[v.k]) == "" and v.rows[other].parent().text(0).startswith("DONE\t")
+    v.review_select(other)
+    key(Qt.Key.Key_C)  # can't place: left unmapped, reason filled in
+    assert effective(load_log(log))[("fixation", fid)]["reason"] == mod.REASONS["cannot_place"][2]
+    i = v.order.index(v.k)
+    key(Qt.Key.Key_N, Qt.KeyboardModifier.ShiftModifier)  # previous in list order
+    assert v.k == v.order[max(0, i - 1)]
+    key(Qt.Key.Key_Comma)
+    key(Qt.Key.Key_Period)
+    assert steps == [-1, 1]
+    v.review_select(next(j for j, it in enumerate(s.queue) if it["fixation id"] == fid))
+    frames = s.queue[v.k]["frames"]
+    key(Qt.Key.Key_R, Qt.KeyboardModifier.ShiftModifier)  # reject all frames of the item that have a detection
+    rej = {k for (kind, k), e in effective(load_log(log)).items() if kind == "frame" and e["action"] == "reject"}
+    assert rej == set(s.rejectable(frames)) and rej
+    assert s.queue[0]["fixation id"] == fid and v.rows[0].text(1) == "re-check"  # its verdict was on the old result
+    assert heads()[0].text(0).startswith("RE-CHECK\t") and heads()[-1].text(0).startswith("DONE\t")
+    done = heads()[-1]
+    assert done.text(1) == str(done.childCount()) and not done.isExpanded()  # finished items: folded away
+
+    z = c.zoom
+    ev = QWheelEvent(QPointF(100, 100), c.mapToGlobal(QPointF(100, 100)), QPoint(), QPoint(0, 240), Qt.MouseButton.NoButton,
+                     Qt.KeyboardModifier.ControlModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(c, ev)
+    assert c.zoom > z
+    key(Qt.Key.Key_F)
+    assert c.zoom == 1.0 and c.center is None
+    v.zoom_buttons[2].click()  # "+"
+    assert c.zoom > 1.0
+    v.zoom_buttons[1].click()  # "Fit"
+    assert c.zoom == 1.0
+    # the check mark at the right of the selected row accepts (as A); every new item shows the whole picture again
+    j = next(j for j, it in enumerate(s.queue) if it["kind"] == "fixation" and not s.state(it)
+             and s.row(it["fixation id"], "automatic")["mapping status"] == "mapped")
+    c.zoom_at(QPointF(50, 50), 2.0)
+    v.review_select(j)
+    assert c.zoom == 1.0 and c.center is None and set(v.decide) == {"accept"}
+    assert v.tree.itemWidget(v.rows[j], 1) is v.decide["accept"].parentWidget()  # on the selected row, not on the picture
+    fj = s.queue[j]["fixation id"]
+    v.decide["accept"].click()
+    QTest.qWait(20)  # the action runs after the click returns (it rebuilds the list)
+    assert effective(load_log(log))[("fixation", fj)]["action"] == "accept" and s.queue[v.k]["fixation id"] != fj  # next item
+    v.review_select(j)
+    v.review_select(v.order[0])  # another row: the marks of the previous one disappear at once
+    assert [r for r in v.rows.values() if (w := v.tree.itemWidget(r, 1)) is not None and w.isVisible()] in ([], [v.rows[v.k]])
+    # frames without a fixation (added to this queue): check mark and cross; the cross rejects the frames; a click on the
+    # picture places nothing; gaze far outside the picture: a ring with an arrow at the edge, the picture stays
+    f = next(i for i in range(*s.frame_range) if s.rejectable([i]) and ("frame", i) not in effective(load_log(log)))
+    ts_f = int(s.table.frame_timestamps_ns[f])
+    frames_item = {"tier": 4, "kind": "frames", "fixation id": None, "frames": (f,), "start timestamp [ns]": ts_f,
+                   "end timestamp [ns]": ts_f, "why": f"frame {f}: isolated detection"}
+    refresh = s.refresh
+    s.refresh = lambda: (refresh(), s.queue.append(dict(frames_item)))
+    s.refresh()
+    v._fill_queue()
+    v.review_select(len(s.queue) - 1)
+    v.update_frame(f, ts_f, np.array([[-5000.0, -5000.0]]), None)
+    c.grab()
+    assert set(v.decide) == {"accept", "reject"} and c.zoom == 1.0
+    assert v.task.text() == "Review frames" and v.item_label.text().startswith("Is the orange ring")
+    n = len(load_log(log))
+    QTest.mouseClick(c, Qt.MouseButton.LeftButton, pos=c.rect().center())
+    assert len(load_log(log)) == n and v.item_label.text().startswith("These frames hold no fixation")
+    v.decide["reject"].click()
+    QTest.qWait(20)
+    assert effective(load_log(log))[("frame", f)]["action"] == "reject"
+    key(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    v.review_select(len(s.queue) - 1)
+    v.decide["accept"].click()
+    QTest.qWait(20)
+    assert effective(load_log(log))[("frame", f)]["action"] == "accept"
+    s.refresh = refresh
+    s.refresh()
+    v._fill_queue()
+
+    v.set_crop(QImage(mod.CROP_PX, mod.CROP_PX, QImage.Format.Format_RGB888))
+    x = v.crop.x()
+    QTest.mouseClick(v.crop, Qt.MouseButton.LeftButton)  # the square moves to the other side
+    assert v.crop.x() != x and v.crop.isVisible()
+
+    q = [b for b in v.findChildren(QToolButton) if b.text() == "?"]
+    assert len(q) == 1
+    q[0].click()
+    pop = mod.HelpPopup.instance
+    assert pop.toPlainText().startswith(mod.HELP["review"][0]) and not pop.verticalScrollBar().isVisible()
+    pop.close()
+
+    # timeline row "Review" on a stand-in for Neon Player's timeline
+    class Timeline:
+        def __init__(self):
+            self.plots, self.actions = [], {}
+
+        def remove_timeline_plot(self, name):
+            self.plots = [x for x in self.plots if x[0] != name]
+
+        def add_timeline_plot(self, name, data, **kw):
+            self.plots.append((name, list(data), kw))
+
+        def register_data_point_action(self, row, name, cb):
+            self.actions[(row, name)] = cb
+
+    tl = Timeline()
+    class Plug(SimpleNamespace):  # weak-referenceable: Qt's connect to its bound method needs that (failed on cocoa)
+        pass
+
+    plug = Plug(headless=False, _panel=v, _dock=None, get_timeline=lambda: tl)
+    for name in ("_review_timeline", "_review_tooltip", "_review_point", "_review_item_near"):
+        setattr(plug, name, MethodType(getattr(mod.ReferenceImageMapperPlugin, name), plug))
+    v.changed.connect(plug._review_timeline)
+    v.review_select(3)
+    series = [x for x in tl.plots if x[2]["symbol"] == "d"]
+    assert {x[0] for x in tl.plots} == {mod.REVIEW_ROW} and sum(len(x[1]) for x in series) == len(s.queue)
+    done = {ts for x in series if x[2]["symbolBrush"].alpha() == 255 for ts, _ in x[1]}
+    assert done == {int(it["start timestamp [ns]"]) for it in s.queue if s.state(it)} and done
+    tier_at = {int(it["start timestamp [ns]"]): it["tier"] for it in s.queue}
+    assert all(x[2]["symbolPen"].color() == QColor(mod.TIER_COLOURS[tier_at[ts]]) for x in series for ts, _ in x[1])
+    ring = [x for x in tl.plots if x[2]["symbol"] == "o"]
+    assert len(ring) == 1 and ring[0][1] == [(int(s.queue[3]["start timestamp [ns]"]), 0.0)]
+    tip = series[0][2]["tooltip"](SimpleNamespace(timestamp_ns=int(s.queue[5]["start timestamp [ns]"])))
+    assert v._name(s.queue[5]) in tip and "Review this item" in tip
+    tl.actions[(mod.REVIEW_ROW, "Review this item")]((int(s.queue[5]["start timestamp [ns]"]), 0.0))  # right-click on a marker
+    assert v.k == 5
+
+    v.set_session(None, message="Review not possible: 12 frames of the export window are not analysed yet.")
+    assert "not analysed" in v.item_label.text() and v.rows == {} and not [x for x in tl.plots if x[2]["symbol"] == "d"]
+    key(Qt.Key.Key_A)  # nothing to do without a session
+    v.set_session(s, t0, seeks.append, steps.append, lambda: "tester", lambda ts: gap["fid"])
+    v.ts = int(s.row(gap["fid"])["start timestamp [ns]"])
+    v.list_menu().actions()[0].trigger()  # right-click on the list > Review the fixation at the playhead
+    assert v.item["fixation id"] == gap["fid"]
+    v.close()
+    n = len(load_log(log))
+    key(Qt.Key.Key_A)  # keys do nothing while the panel is hidden
+    assert len(load_log(log)) == n
+    r = run_with(e2e_recording, gap, log, tmp_path / "out")
+    row = r.fixations.set_index("fixation id").loc[gap["fid"]]
+    assert row["mapping method"] == "manual" and r.summary["corrections"]["frames_rejected"] == len(rej)
+
+
+def test_review_session_equals_export(plugin_module, e2e_recording, e2e_run, tmp_path):
+    """The plugin's review is computed exactly as its Export (same window, settings and cache); it refuses to start while
+    frames of the export window are not analysed (their results would change what the corrections were made on)."""
+    from types import SimpleNamespace
+
+    from neon_rim.config import MapperConfig
+    from neon_rim.localization import ReferenceModel
+
+    mod = plugin_module
+    ref = tmp_path / "poster.png"
+    shutil.copy(e2e_recording.reference_path, ref)
+    ft = e2e_recording.frame_truth["timestamp [ns]"].to_numpy()
+    window = (int(ft[10]), int(ft[80]))
+    cfg = MapperConfig()
+    cache = tmp_path / "cache"
+    shutil.copytree(e2e_run.out_dir / ".cache", cache)
+    stub = SimpleNamespace(_prepare=lambda: True, app=SimpleNamespace(get_export_window=lambda: window), _config=lambda: cfg,
+                           _rec_dir=lambda: e2e_recording.cloud_dir, _ref=ReferenceModel.from_file(ref, cfg.localizer),
+                           _cache_dir=lambda: cache, frame_step=1, _reference_image=str(ref))
+    s = mod.ReferenceImageMapperPlugin.review_session(stub)
+    exp = rim_run(e2e_recording.cloud_dir, ref, tmp_path / "export", cfg, window=window, validation_video=False, cache_dir=cache)
+    assert s.gaze.equals(exp.gaze) and s.fixations.equals(exp.fixations) and s.window == window
+    assert s.path == ref.with_suffix(".corrections") / f"{exp.summary['recording']['recording_id']}.jsonl" and not s.path.exists()
+    assert s.settings["window_ns"] == list(window) and s.settings["frame_step"] == 1
+    stub._cache_dir = lambda: tmp_path / "empty"
+    with pytest.raises(RuntimeError, match="not analysed yet"):
+        mod.ReferenceImageMapperPlugin.review_session(stub)
+
+
+def test_review_button_opens_docked_panel(plugin_module, e2e_recording, tmp_path):
+    """The Review button: a panel docked into Neon Player's window as a tab beside the plugin settings, floatable and closable;
+    a message when no review is possible. It must not set a WaitCursor: that crashed Neon Player on macOS (PySide 6.11,
+    SIGTRAP in QImage::toCGImage), which the offscreen tests cannot reproduce."""
+    from types import MethodType, SimpleNamespace
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QWidget
+
+    from neon_rim.config import MapperConfig
+    from neon_rim.localization import ReferenceModel
+
+    mod = plugin_module
+    assert "CursorShape.WaitCursor" not in Path(mod.__file__).read_text()
+
+    class Main(QMainWindow):  # Neon Player's main window: add_dock as in neon_player/ui/main_window.py
+        def __init__(self):
+            super().__init__()
+            self.setCentralWidget(QWidget())
+            self.settings_dock = self.add_dock(QWidget(), "", Qt.DockWidgetArea.RightDockWidgetArea)
+
+        def add_dock(self, widget, title, area):
+            dock = QDockWidget(title, self)
+            dock.setWidget(widget)
+            dock.setFeatures(dock.features() & ~QDockWidget.DockWidgetFeature.DockWidgetClosable)
+            self.addDockWidget(area, dock)
+            return dock
+
+    def fail():
+        raise RuntimeError("frames not analysed")
+
+    main = Main()
+    main.show()
+    ref = tmp_path / "poster.png"
+    shutil.copy(e2e_recording.reference_path, ref)
+    p = SimpleNamespace(_prepare=lambda: True, _reference_image=str(ref), _ref=ReferenceModel.from_file(ref, MapperConfig().localizer),
+                        _panel=None, _dock=None, headless=True, review_session=fail, _rec=lambda: SimpleNamespace(start_time=0),
+                        reviewer_name=lambda: "t", _fixation_at=lambda ts: None, _config=MapperConfig, trigger_scene_update=lambda: None,
+                        _review_timeline=lambda: None,
+                        app=SimpleNamespace(main_window=main, seek_to=lambda ns: None, seek_by_frame=lambda n: None))
+    for name in ("show_review", "_dock_panel", "_close_review"):
+        setattr(p, name, MethodType(getattr(mod.ReferenceImageMapperPlugin, name), p))
+    p.show_review()
+    QApplication.processEvents()
+    assert isinstance(p._panel, mod.ReviewPanel) and p._dock.widget() is p._panel and p._dock.windowTitle() == "Review fixations - poster.png"
+    assert p._panel.item_label.text() == "Review not possible: frames not analysed" and p._panel.session is None
+    f = p._dock.features()
+    assert all(f & x for x in (QDockWidget.DockWidgetFeature.DockWidgetFloatable, QDockWidget.DockWidgetFeature.DockWidgetMovable,
+                               QDockWidget.DockWidgetFeature.DockWidgetClosable))
+    assert main.tabifiedDockWidgets(main.settings_dock) == [p._dock] and p._panel.isVisible()  # shown in front of the settings
+    assert main.settings_dock.windowTitle() == "Plugins"  # Neon Player's settings dock has no title: its tab needs one
+    panel = p._panel
+    p.show_review()  # again: the same panel, the list rebuilt
+    assert p._panel is panel
+    p._close_review()
+    assert p._panel is None and p._dock is None and main.dockWidgetArea(main.settings_dock) == Qt.DockWidgetArea.RightDockWidgetArea
+    assert main.settings_dock.windowTitle() == ""  # as Neon Player made it
+    p.app = SimpleNamespace(seek_to=lambda ns: None, seek_by_frame=lambda n: None)  # no main window: a window of its own
+    p.show_review()
+    assert p._dock is None and p._panel.isWindow() and p._panel.isVisible()
+    p._close_review()
+    main.close()
+
+
 def test_install_script_vendors_engine(tmp_path):
     subprocess.run([sys.executable, str(ROOT / "tools" / "install_plugin.py"), "--target", str(tmp_path)], check=True, capture_output=True)
     d = tmp_path / "reference_image_mapper"
@@ -607,5 +927,75 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     assert "mapped via tracked frame" in pd.read_csv(out2 / "gaze_mapped.csv").columns
     assert "Fill gaps:" in json.loads((cache / "job_status.json").read_text())["message"]
     assert (cache / "localization_100" / "localization.csv").read_bytes() == cached
+    # 6. corrections (plan item 5): a log next to the reference image is applied by Export exactly as by neon-rim map
+    from neon_rim.localization import LOCALIZED
+    from neon_rim.pipeline import run
+    from neon_rim.review import append_event, corrections_path, fixation_value, frame_value, make_event
+
+    _write_settings(rec, e2e_recording, (int(ft[0]), int(ft[-1])), {"analyse": "export_window", "reference_image": str(ref)})
+    shutil.copytree(cache / "localization_100", tmp_path / "cli_cache")
+    window = tuple(settings["export_window"])
+    auto = run(rec, ref, tmp_path / "cli_auto", window=window, validation_video=False, cache_dir=tmp_path / "cli_cache",
+               missing_calibration="typical", corrections=None)
+    rid = auto.summary["recording"]["recording_id"]
+    f = auto.fixations[auto.fixations["mapping status"] == "mapped"]
+    a, b = f.iloc[0], f.iloc[3]
+    k = int(auto.gaze.loc[auto.gaze["fixation id"].eq(b["fixation id"]).fillna(False).to_numpy(bool), "scene frame index"].median())
+    assert auto.table.status[k] == LOCALIZED
+    log = corrections_path(ref, rid)
+    kw = dict(recording_id=rid, reference_sha256=auto.summary["reference_image"]["sha256"], reviewer="tester")
+    append_event(log, make_event("place", "fixation", int(a["fixation id"]), timestamp_ns=int(a["start timestamp [ns]"]),
+                                 original=fixation_value(a), corrected={"x": 100.0, "y": 200.0}, **kw))
+    append_event(log, make_event("reject", "frame", k, timestamp_ns=int(auto.table.frame_timestamps_ns[k]),
+                                 original=frame_value(auto.table, k), **kw))
+    dest3 = tmp_path / "export_corrected"
+    dest3.mkdir()
+    r = _run_job(rec, env, tmp_path, "ReferenceImageMapperPlugin.bg_export", str(dest3))
+    assert r.returncode == 0, r.stderr[-3000:]
+    out3 = dest3 / "reference_image_mapper"
+    cli = run(rec, ref, tmp_path / "cli_corrected", window=window, validation_video=False, cache_dir=tmp_path / "cli_cache",
+              missing_calibration="typical")
+    assert cli.summary["corrections"]["fixations_placed"] == 1 and cli.summary["corrections"]["frames_rejected"] == 1
+    for name in ("gaze_mapped.csv", "fixations_mapped.csv", "frame_localizations.csv", "aoi_metrics.csv", "corrections.csv"):
+        assert (out3 / name).read_bytes() == (tmp_path / "cli_corrected" / name).read_bytes(), name
+    assert (cache / "localization_100" / "localization.csv").read_bytes() == cached  # the automatic result is kept
     after = {p.name: p.read_bytes() for p in rec.iterdir() if p.is_file()}
     assert after == before  # only .neon_player/ (Neon Player's own folder) was written
+
+
+def test_isolated_frame_gaze_shown_through_its_own_detection(plugin_module, e2e_recording, e2e_run, monkeypatch):
+    """Review 'Check the frames': an isolated detection has no mapped gaze with Sync = Interpolate (it needs the frames on
+    both sides); the ring is then shown through that frame's own detection, marked as display only (user screenshot,
+    frame 4623 of cat_study had no ring)."""
+    from pupil_labs.neon_player import Plugin
+
+    from neon_rim.config import MapperConfig
+    from neon_rim.mapping import LocalizationTable
+    from neon_rim.recording import load_recording
+
+    mod = plugin_module
+    t = LocalizationTable.load(e2e_run.out_dir / ".cache")
+    i = next(k for k in range(1, len(t) - 1) if t.status[k] == "localized")
+    t.status[[i - 1, i + 1]] = "too_few_inliers"
+    t.H[[i - 1, i + 1]] = np.nan
+    rec = load_recording(e2e_recording.cloud_dir)
+    ts = t.frame_timestamps_ns
+
+    class Gazes:  # Neon Player's gaze of one scene frame: samples from its start to the next frame
+        time = np.linspace(ts[i], ts[i + 1] - 1, 6).astype(np.int64)
+        point = np.tile([[500.0, 400.0]], (6, 1))
+
+        def __len__(self):
+            return 6
+
+    gaze_plugin = SimpleNamespace(get_gazes_for_scene=lambda idx: Gazes())
+    monkeypatch.setattr(Plugin, "get_instance_by_name", staticmethod(lambda name: gaze_plugin))
+    p = mod.ReferenceImageMapperPlugin()
+    p._table, p._camera = t, rec.camera
+    p._config = MapperConfig  # Sync = Interpolate (default); no Neon Player app here
+    pts, text = p._mapped_gaze(i, "localized")
+    assert pts.shape == (1, 2) and np.isfinite(pts).all() and "0/6 gaze samples mapped" in text and "display only" in text
+    t.status[i + 1], t.H[i + 1] = "localized", t.H[i]  # not isolated: mapped as configured, no note
+    pts, text = p._mapped_gaze(i, "localized")
+    assert pts.shape == (1, 2) and "0/6" not in text and "display only" not in text
+    rec.close()

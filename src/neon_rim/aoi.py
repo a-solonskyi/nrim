@@ -186,6 +186,7 @@ def aoi_tables(gaze: pd.DataFrame, fixations: pd.DataFrame | None, aois: list[di
         fx, fy = f["fixation x [px]"].to_numpy(dtype=float), f["fixation y [px]"].to_numpy(dtype=float)
         start, dur = f["start timestamp [ns]"].to_numpy(dtype=np.int64), f["duration [ms]"].to_numpy(dtype=float)
         samples = [s[gm[s]] for s in fixation_sample_indices(f, gaze)]  # mapped samples of each fixation
+        corrected = f["corrected"].fillna(False).to_numpy(dtype=bool) if "corrected" in f.columns else None  # exports with corrections
 
     rows, fix_parts = [], []
     for a in aois:
@@ -213,6 +214,8 @@ def aoi_tables(gaze: pd.DataFrame, fixations: pd.DataFrame | None, aois: list[di
             if len(idx):
                 row["time to first fixation [ms]"] = max(0, int(start[idx[0]]) - ws) / 1e6  # 0: already in progress at the start
                 row["first fixation duration [ms]"] = float(dur[idx[0]])
+            if corrected is not None:
+                row["corrected fixations"] = int(corrected[idx].sum())
             fix_parts.append(pd.DataFrame({
                 "recording id": f["recording id"].to_numpy() if "recording id" in f.columns else recording_id,
                 "fixation id": f["fixation id"].to_numpy(), "start timestamp [ns]": start, "duration [ms]": dur,
@@ -220,11 +223,13 @@ def aoi_tables(gaze: pd.DataFrame, fixations: pd.DataFrame | None, aois: list[di
                 "in aoi": pd.array(rule, dtype="boolean").copy(), "aoi sample fraction": frac,
             }))
             fix_parts[-1].loc[~fmapped, "in aoi"] = pd.NA
+            if corrected is not None:
+                fix_parts[-1]["corrected"] = pd.array(corrected, dtype="boolean")
         rows.append(row)
     metrics = pd.DataFrame(rows)
     for c in ("aoi hit", "ttff censored"):
         metrics[c] = metrics[c].astype("boolean")
-    for c in ("fixations", "visits", "revisits", "gaze samples"):
+    for c in ("fixations", "visits", "revisits", "gaze samples") + (("corrected fixations",) if "corrected fixations" in metrics else ()):
         metrics[c] = metrics[c].astype("Int64")
     metrics["window start [ns]"] = metrics["window start [ns]"].astype("int64")
     return metrics, (pd.concat(fix_parts, ignore_index=True) if fix_parts else None)

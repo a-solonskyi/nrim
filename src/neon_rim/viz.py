@@ -141,10 +141,12 @@ def heatmap_points(mapped_gaze: pd.DataFrame | None, mapped_fixations: pd.DataFr
         raise ValueError("fixation-weighted heatmap needs fixation data")
     f = mapped_fixations[mapped_fixations["fixation detected in reference image"].fillna(False).astype(bool)]
     x, y = f["fixation x [px]"].to_numpy(), f["fixation y [px]"].to_numpy()
+    n_hand = int((f["mapping method"] == "manual").sum()) if "mapping method" in f.columns else 0
+    hand = f" ({n_hand} placed by hand)" if n_hand else ""  # corrections (development plan 5)
     if weighting == "fixation_count":
-        return x, y, np.ones(len(f)), "fixations", "Fixation count", f"{len(f)} fixations on reference"
+        return x, y, np.ones(len(f)), "fixations", "Fixation count", f"{len(f)} fixations on reference{hand}"
     dur = f["duration [ms]"].to_numpy(dtype=float)
-    return x, y, dur, "ms", "Fixation duration", f"{len(f)} fixations, {dur.sum() / 1000:.1f} s on reference"
+    return x, y, dur, "ms", "Fixation duration", f"{len(f)} fixations{hand}, {dur.sum() / 1000:.1f} s on reference"
 
 
 def render_heatmap(reference: np.ndarray, density: np.ndarray, cfg: HeatmapConfig, title: str, subtitle: str, unit: str,
@@ -246,8 +248,11 @@ def render_fixations(reference: np.ndarray, mapped_fixations: pd.DataFrame, scan
     for i in range(len(f)):
         cv2.circle(fill, (int(round(px[i])), int(round(py[i]))), int(round(rad[i])), bgr(SERIES_1), -1, cv2.LINE_AA)
     base = cv2.addWeighted(fill, 0.6, base, 0.4, 0)
+    hand = (f["mapping method"] == "manual").to_numpy() if "mapping method" in f.columns else np.zeros(len(f), bool)
     for i in range(len(f)):  # light ring separates overlapping marks
         cv2.circle(base, (int(round(px[i])), int(round(py[i]))), int(round(rad[i])), (255, 255, 255), max(1, lw), cv2.LINE_AA)
+        if hand[i]:  # placed by hand by a reviewer: dashed dark ring
+            _dashed_circle(base, (int(round(px[i])), int(round(py[i]))), int(round(rad[i])), bgr(INK), max(1, lw))
     if scanpath and len(f):
         step = max(1, int(np.ceil(len(f) / max_labels)))
         for i in list(range(0, len(f), step)) + [len(f) - 1]:
@@ -282,4 +287,15 @@ def render_fixations(reference: np.ndarray, mapped_fixations: pd.DataFrame, scan
         _text(canvas, "not on reference", (lx + int(48 * u), ly + int(23 * u)), 0.45 * u, INK)
         ly += int(50 * u)
         _text(canvas, "labels: fixation id", (lx, ly), 0.45 * u, INK_SECONDARY)
+    if hand.any():
+        ly += int(36 * u)
+        r = int(round(12 * u))
+        _dashed_circle(canvas, (lx + int(30 * u), ly), r, bgr(INK), max(1, lw))
+        _text(canvas, "placed by hand", (lx + int(66 * u), ly - int(4 * u)), 0.45 * u, INK)
+        _text(canvas, f"({int(hand.sum())}, see corrections.csv)", (lx + int(66 * u), ly + int(14 * u)), 0.42 * u, INK_SECONDARY)
     return canvas
+
+
+def _dashed_circle(img: np.ndarray, centre: tuple[int, int], r: int, colour, thickness: int) -> None:
+    for a in range(0, 360, 30):
+        cv2.ellipse(img, centre, (r, r), 0, a, a + 18, colour, thickness, cv2.LINE_AA)

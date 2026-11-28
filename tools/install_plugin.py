@@ -49,7 +49,7 @@ def main() -> int:
         return 0
     args.target.mkdir(parents=True, exist_ok=True)
     dest = build(args.target)
-    print(f"installed {dest}\nRestart Neon Player and enable 'Reference Image Mapper (planar)' under Plugins.")
+    print(f"installed {dest}\nRestart Neon Player and enable 'Reference Image Mapper 2D' under Plugins.")
     return 0
 
 

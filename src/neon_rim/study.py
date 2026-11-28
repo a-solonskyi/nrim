@@ -39,6 +39,7 @@ from .mapping import MAPPED, NOT_PROCESSED, OUTSIDE_WINDOW
 from .pipeline import (_imwrite, _write_csv, check_output_location, frame_range_for_window, load_cached_table, localize_frames,
                        resolve_window, run)
 from .recording import load_recording
+from .review import corrections_path
 from .schema import data_dictionary
 from .viz import compute_density, heatmap_points, render_heatmap
 
@@ -89,7 +90,8 @@ def load_participants(path: str | Path) -> pd.DataFrame:
     ids = df["recording id"]
     if (ids == "").any() or ids.duplicated().any():
         raise ValueError(f"{path}: 'recording id' must be filled and unique (duplicates: {sorted(set(ids[ids.duplicated()]))})")
-    taken = (set(data_dictionary(tracking=True)["column"]) | {"reference", "recording folder", "excluded"}) - {"recording id"}
+    dd = data_dictionary(tracking=True, review=True)
+    taken = (set(dd.loc[dd["file"] != "corrections.csv", "column"]) | {"reference", "recording folder", "excluded"}) - {"recording id"}
     clash = [c for c in df.columns if c in taken]
     if clash:
         raise ValueError(f"{path}: column name(s) {clash} are already used in the outputs; rename them")
@@ -199,7 +201,8 @@ def _process(path: Path, rec_out: Path, refs: list[Path], models: list[Reference
         quality = []
         for r, d in zip(refs, dirs):
             res = run(path, r, d, cfg, window=window, validation_video=opts["validation_video"], cache_dir=d / ".cache",
-                      workers=opts["workers"], missing_calibration=opts["missing_calibration"], progress=progress, frame_step=step)
+                      workers=opts["workers"], missing_calibration=opts["missing_calibration"], progress=progress, frame_step=step,
+                      corrections="auto" if opts["corrections"] else None)
             q = _quality(res)
             quality.append(q | {"reference": r.stem})
             note(f"{r.name}: localization coverage {q['localization coverage [%]'] or 0:.1f} %, mapping coverage {q['mapping coverage [%]'] or 0:.1f} %")
@@ -230,6 +233,20 @@ def _fingerprint(refs: list[Path], cfg: MapperConfig, step: int, opts: dict) -> 
     for r in refs:  # a changed image or AOI file means processing again
         h.update(r.name.encode() + r.read_bytes())
         h.update(aoi_path(r).read_bytes() if aoi_path(r).is_file() else b"")
+    return h.hexdigest()
+
+
+def _recording_fingerprint(fp: str, refs: list[Path], recording_id: str, corrections: bool) -> str:
+    """``fp`` plus the recording's correction logs: a changed log processes only this recording again (localizations
+    from its cache)."""
+    if not corrections:
+        return fp
+    logs = [corrections_path(r, recording_id) for r in refs]
+    if not any(f.is_file() for f in logs):
+        return fp  # unchanged for recordings without corrections (and for studies processed before item 5)
+    h = hashlib.sha256(fp.encode())
+    for f in logs:
+        h.update(f.read_bytes() if f.is_file() else b"-")
     return h.hexdigest()
 
 
@@ -290,7 +307,7 @@ def run_study(
     cfg: MapperConfig | None = None, level: int | None = None, workers: int | None = None, start_event: str | None = None,
     end_event: str | None = None, missing_calibration: str = "error", pooling: str = "participant",
     rules: QualityRules | None = None, validation_video: bool = True, progress: Callable[[str, float], None] | None = None,
-    echo: Callable[[str], None] | None = None,
+    echo: Callable[[str], None] | None = None, corrections: bool = True,
 ) -> dict:
     """Process every recording of ``study_dir`` for every image in ``references``; write the study outputs to
     ``out_dir`` and return the content of ``study_summary.json``. A recording that fails is reported (status
@@ -325,7 +342,7 @@ def run_study(
     if not found and parts is None:
         raise ValueError(f"no recordings found in {study}")
     opts = {"start_event": start_event, "end_event": end_event, "missing_calibration": missing_calibration,
-            "workers": workers, "validation_video": validation_video}
+            "workers": workers, "validation_video": validation_video, "corrections": corrections}
     fp = _fingerprint(refs, cfg, step, opts)
     for path in found:  # before anything is written: recordings are never modified
         check_output_location(out, path)
@@ -338,14 +355,15 @@ def run_study(
         e = {"recording folder": folder, "dir": rec_out, "recording id": _id_hint(path)}
         done_file = rec_out / "done.json"
         prev = json.loads(done_file.read_text()) if done_file.is_file() else {}
-        if prev.get("fingerprint") == fp and all((rec_out / r.stem / "summary.json").is_file() for r in refs):
+        fp_rec = _recording_fingerprint(fp, refs, e["recording id"], corrections)
+        if prev.get("fingerprint") == fp_rec and all((rec_out / r.stem / "summary.json").is_file() for r in refs):
             entries.append(e | prev | {"status": "skipped"})
             echo(f"[{k}/{len(found)}] {folder}: finished before, skipped")
             continue
         done_file.unlink(missing_ok=True)  # other settings: not finished until processed again
         echo(f"[{k}/{len(found)}] {folder}: processing")
         try:
-            entries.append(e | _process(path, rec_out, refs, models, cfg, step, fp, opts, progress) | {"status": "processed"})
+            entries.append(e | _process(path, rec_out, refs, models, cfg, step, fp_rec, opts, progress) | {"status": "processed"})
             echo(f"[{k}/{len(found)}] {folder}: done in {entries[-1]['seconds']:.0f} s")
         except Exception as exc:  # noqa: BLE001 - reported; the other recordings are processed
             entries.append(e | {"status": "failed", "error": f"{type(exc).__name__}: {exc}"})

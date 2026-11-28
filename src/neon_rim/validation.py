@@ -14,13 +14,14 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from .localization import LOCALIZED, TRACKED, FrameLocalizer
-from .mapping import MAPPED, NOT_PROCESSED, LocalizationTable
+from .localization import LOCALIZED, REJECTED, TRACKED, FrameLocalizer
+from .mapping import MANUAL, MAPPED, NOT_PROCESSED, LocalizationTable
 from .recording import GX, GY, Recording
 from .viz import INK, STATUS_CRITICAL, STATUS_GOOD, SERIES_2, SURFACE, bgr
 
 PANEL_H = 540
 TRACKED_COLOUR = "#fbb315"  # the report's colour for tracked frames (status 'warning')
+REVIEW_COLOUR = "#8f4fd1"  # the report's colour for frames rejected in review and fixations placed by hand
 SCENE_W = 720
 REF_W = 480
 
@@ -60,8 +61,12 @@ def _marker(img, p, r=13):
 class ValidationRenderer:
     """Renders side-by-side validation frames for one mapping run."""
 
-    def __init__(self, reference_bgr: np.ndarray, localizer: FrameLocalizer, table: LocalizationTable, mapped_gaze: pd.DataFrame):
+    def __init__(self, reference_bgr: np.ndarray, localizer: FrameLocalizer, table: LocalizationTable, mapped_gaze: pd.DataFrame,
+                 fixations: pd.DataFrame | None = None):
         self.loc = localizer
+        hand = fixations[fixations["mapping method"] == MANUAL] if fixations is not None and len(fixations) else None
+        self._hand = None if hand is None or not len(hand) else hand[  # fixations placed by hand (corrections)
+            ["start timestamp [ns]", "end timestamp [ns]", "fixation x [px]", "fixation y [px]"]].to_numpy(dtype=float)
         self.table = table
         self.ref_panel, self.ref_scale, self.ref_off = _fit(reference_bgr, REF_W, PANEL_H, bgr(SURFACE))
         self.ref_shape = reference_bgr.shape[:2]
@@ -114,6 +119,13 @@ class ValidationRenderer:
                 _badge(scene, f"LOCALIZED  inliers {int(n_inl)}  rmse {tbl.metrics['reprojection rmse [px]'].iloc[i]:.1f} px", True)
         elif status == NOT_PROCESSED:
             _badge(scene, "NOT PROCESSED", False)
+        elif status == REJECTED:  # the automatic detection, dashed, with the reviewer's verdict
+            outline = self.loc.project_outline(tbl.H[i])
+            pts = np.column_stack(((outline[:, 0] + 0.5) * sx - 0.5, (outline[:, 1] + 0.5) * sy - 0.5))
+            for p0, p1 in zip(pts[:-1:2], pts[1::2]):
+                if np.isfinite(p0).all() and np.isfinite(p1).all():
+                    cv2.line(scene, tuple(np.round(p0).astype(int)), tuple(np.round(p1).astype(int)), bgr(REVIEW_COLOUR), 2, cv2.LINE_AA)
+            _badge(scene, f"REJECTED IN REVIEW  (inliers {int(tbl.metrics['inliers'].iloc[i])})", False, REVIEW_COLOUR)
         else:
             _badge(scene, f"NOT LOCALIZED  ({status})", False)
 
@@ -151,6 +163,13 @@ class ValidationRenderer:
         if not localized:
             ref = (0.5 * ref + 0.5 * 235).astype(np.uint8)
             note = note or "not localized: gaze not mapped"
+        if self._hand is not None:
+            t = float(tbl.frame_timestamps_ns[i])
+            for t0, t1, hx, hy in self._hand[(self._hand[:, 0] <= t) & (self._hand[:, 1] >= t)]:
+                c = to_panel((hx, hy))
+                for a in range(0, 360, 30):  # dashed ring: fixation placed by hand by a reviewer
+                    cv2.ellipse(ref, c, (12, 12), 0, a, a + 18, bgr(REVIEW_COLOUR), 3, cv2.LINE_AA)
+                note = "fixation placed by hand (reviewer)"
         if note:
             (tw, th), _ = cv2.getTextSize(note, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
             cv2.rectangle(ref, (4, PANEL_H - th - 18), (min(REF_W - 4, tw + 16), PANEL_H - 4), (255, 255, 255), -1)
@@ -206,10 +225,12 @@ class _VideoSink:
 def write_validation_outputs(
     recording: Recording, reference_bgr: np.ndarray, localizer: FrameLocalizer, table: LocalizationTable,
     mapped_gaze: pd.DataFrame, out_dir: Path, video: bool = True, step: int = 2, n_sheet: int = 8, progress=None,
+    fixations: pd.DataFrame | None = None,
 ) -> dict:
-    """Write ``validation.mp4`` (optional) and ``validation_frames.png`` (contact sheet)."""
+    """Write ``validation.mp4`` (optional) and ``validation_frames.png`` (contact sheet); ``fixations``: to mark the
+    fixations placed by hand (exports with corrections)."""
     out_dir = Path(out_dir)
-    renderer = ValidationRenderer(reference_bgr, localizer, table, mapped_gaze)
+    renderer = ValidationRenderer(reference_bgr, localizer, table, mapped_gaze, fixations)
     processed = np.flatnonzero(table.status != NOT_PROCESSED)
     info: dict = {}
     if len(processed) == 0:

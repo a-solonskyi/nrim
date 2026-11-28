@@ -23,6 +23,7 @@ written to (the Neon Player plugin caches localizations in Neon Player's own
 | `aoi_metrics.csv` | one row per AOI: hit, time to first fixation (with censoring flag), fixations, durations, visits, gaze dwell, exposure (only if AOIs are defined, see "AOIs") |
 | `aoi_fixations.csv` | one row per fixation and AOI: assignment of every fixation |
 | `aois.json` | copy of the AOIs used (same format as the AOI file) |
+| `corrections.csv` | the reviewer's log (only if the recording has one; see "Review and corrections") |
 
 ## `report.html`
 
@@ -96,9 +97,97 @@ f <- readr::read_csv("fixations_mapped.csv")
 f_loc <- dplyr::filter(f, `mapping status` == "mapped", `tracked gaze samples` == 0)  # fixations not using tracking
 ```
 
+## Review and corrections (plugin button *Review fixations*)
+
+Development plan 5; method, queue and thresholds in `method.md`, section 6c. **A correction is a human measurement, not
+a guess**: it is marked in every output row it changes, logged, reversible, and the automatic result is never overwritten.
+**An export of a recording without a correction log is byte-identical to one made before review existed**
+(`tests/test_tracking.py`, digests of neon-rim 0.4.0).
+
+**The log.** `<image name>.corrections/<recording id>.jsonl` next to the reference image (`cat.jpg` ->
+`cat.corrections/<id>.jsonl`), one JSON object per action, append-only (an undo is a new line). The plugin's *Export*,
+`neon-rim map` and `neon-rim batch` find it automatically; `--no-corrections` (map, batch) gives the automatic result. Each
+action stores the recording id, the reference image's SHA-256 (decoded pixels, as `summary.json`), the item (frame: scene
+frame index and timestamp; fixation: fixation id and start timestamp), the automatic value it was made on (frame: status,
+inliers, homography; fixation: status and position), the new value, reviewer, time (UTC), reason, note and the settings.
+
+| action | item | effect on the outputs |
+|---|---|---|
+| `accept` | frame or fixation | none (the item is reviewed; `review` = accepted in `frame_localizations.csv` when other corrections are in effect) |
+| `reject` | frame | status `rejected_in_review`: gaze is not mapped through the frame (`not_localized` / `bracket_not_localized`, as for any frame without a homography); fixations are recomputed from their gaze samples |
+| `place` | fixation | position = the reviewer's click; `mapping status` mapped, `mapping method` manual; the fixation's own gaze samples are never given that position: those mapped automatically get the status `rejected_in_review` |
+| `cannot_place` | fixation | none (reviewed: the position cannot be told; it stays unmapped) |
+| `undo` | the action it names | that action is no longer in effect (the item's previous action, if any, is again) |
+
+Reasons (fixed lists, plus a free-text note): reject - *outline wrong*, *another object or a copy of the reference*, *other*;
+place - *reference visible but not localized*, *outline wrong*, *other*; cannot place - *gaze on an object in front*, *not on
+the reference*, *cannot tell*.
+
+**When things change afterwards.** An action is applied only if it was made on the same reference image (SHA-256) and the
+item's automatic result is still the one it was made on (same frame status, inliers and homography; same fixation status and
+position, compared after the frame rejections in effect). Otherwise it is **not applied**, reported (`corrections.csv`
+column `not applied because`, `summary.json` `corrections.not_applied`) and its item is back at the top of the review list as
+*re-check*. AOIs can change freely: corrections are positions, and AOIs are assigned at every export. Changing the speed /
+accuracy level, *Sync*, *Fill gaps* or the export window can change the automatic result and so send items back for re-check.
+`neon-rim batch` processes a recording again when its log changes (localizations from its cache).
+
+**What changes in an export with a correction in effect** (a rejection or placement; columns marked *with corrections* in the
+tables below; accepts, undone and not applied actions change no data file):
+
+* `gaze_mapped.csv`: `corrected` (TRUE where the row differs from the automatic result: through a rejected frame, or a sample of
+  a fixation placed by hand); `mapping status` / `frame localization status` can be `rejected_in_review`.
+* `fixations_mapped.csv`: `mapping method` `manual` (median = the placed position; dispersion, sample fractions and similarity
+  empty; `mapped gaze samples` 0); `corrected`; `automatic mapping status`, `automatic fixation x [px]`, `automatic fixation y
+  [px]` (the result without corrections).
+* `frame_localizations.csv`: status `rejected_in_review` (the rejected homography is kept in `h11 .. h33`, not used); `review`.
+* `aoi_fixations.csv`: `corrected`. `aoi_metrics.csv`: `corrected fixations`. A fixation placed by hand counts for every
+  fixation metric (hit, time to first fixation, fixations, duration, visits) but not for gaze dwell or exposure, which count
+  mapped gaze samples only - an AOI can therefore have a hit with 0 gaze samples.
+* Figures: placed fixations with a dashed dark ring in `fixations.png` / `scanpath.png` (legend), counted in the heatmap
+  subtitle; `report.html`: dashed violet rings, rejected frames violet on the timeline, rows *rejected in review* and
+  *placed by hand*; validation views: violet badge *REJECTED IN REVIEW* with the dashed rejected outline, a dashed violet
+  ring at a placed fixation; `neon-rim frame` shows frames as exported.
+* `summary.json` `corrections` (also without a correction in effect, whenever the recording has a log): `file`, `events`,
+  `in_effect` (per action), `not_applied` (per reason), `reviewers`, `frames_rejected`, `fixations_placed`, `fixations_moved`
+  (placed that had been mapped automatically), `fixations_placed_duration_ms`, `gaze_samples_unmapped` (mapped automatically,
+  not after the corrections). `corrections.csv` and this key are the audit trail: after undoing every correction all other
+  files are byte-identical to the automatic export (`tests/test_review.py`).
+
+Sensitivity analysis without a second export:
+
+```r
+f <- readr::read_csv("fixations_mapped.csv")
+f_auto <- dplyr::filter(f, `automatic mapping status` == "mapped")   # the automatic result (positions: automatic x/y)
+f_corr <- dplyr::filter(f, `mapping status` == "mapped")             # with corrections
+f_hand <- dplyr::filter(f, `mapping method` == "manual")             # placed by hand
+```
+
+`corrections.csv` (one row per logged action, undone ones included):
+
+| column | type | unit | description |
+|---|---|---|---|
+| `event id` | string |  | identifier of the logged action |
+| `recording id` | string |  | recording identifier |
+| `reference sha256` | string |  | SHA-256 of the reference image's pixels when the action was taken |
+| `item` | string |  | frame / fixation |
+| `scene frame index` | integer |  | frame actions: the frame |
+| `fixation id` | integer |  | fixation actions: the fixation |
+| `timestamp [ns]` | integer (int64) | ns, UTC epoch | frame timestamp or fixation start (checked when applying) |
+| `action` | string |  | accept / reject / place / cannot_place / undo |
+| `undoes` | string |  | undo: the event id it undoes |
+| `original status` | string |  | automatic status of the item when the action was taken |
+| `original x [px]`, `original y [px]` | double | reference px | fixations: the automatic position then; empty if it had none |
+| `corrected status` | string |  | reject: rejected_in_review; place: mapped; empty otherwise |
+| `corrected x [px]`, `corrected y [px]` | double | reference px | place: the position clicked by the reviewer |
+| `reviewer` | string |  | name entered in the plugin (File > Global settings) |
+| `time [UTC]` | string |  | when the action was taken (ISO 8601) |
+| `reason`, `note` | string |  | reason from the fixed list; free text. The plugin's Review panel fills the reason in: a placed fixation *reference visible but not localized* (it had no automatic position) or *outline wrong* (a mapped fixation moved); *cannot tell* for a fixation left unmapped; *outline wrong* for a rejected detection; its notes are empty (logs written earlier may hold other reasons and notes) |
+| `in effect` | logical |  | TRUE if applied in this export (undo rows: TRUE) |
+| `not applied because` | string |  | undone / replaced by a later action / reference image changed / automatic result changed / frame not analysed in this export / fixation not in this export / frame not in this recording / other recording |
+
 ## AOIs (areas of interest)
 
-**Defining AOIs.** In Neon Player: *Reference view* (draw rectangles and polygons, move and reshape them, name, colour,
+**Defining AOIs.** In Neon Player: *AOI* (draw rectangles and polygons, move and reshape them, name, colour,
 delete, grid, import; see the "?" there). Everything is saved at once to **`<image name>.aois.json` next
 to the reference image** (`cat.jpg` -> `cat.aois.json`); `neon-rim map` and the plugin's *Export* use
 this file automatically, so all tools use the same AOIs. Command line alternatives: `--aois FILE`, or
@@ -391,6 +480,8 @@ a |> group_by(aoi, condition) |> summarise(fixated = mean(`aoi hit`), dwell = me
 * Optionally exclude `possibly occluded == TRUE` (gaze probably on something in front of the reference).
 * Exports with tracking: optionally exclude `mapped via tracked frame == TRUE` (gaze mapped through a tracked frame;
   section "Filling gaps by tracking").
+* Exports with corrections: fixations with `mapping method == "manual"` were placed by a reviewer (a human measurement);
+  report how many, or use `automatic mapping status` for the automatic result (section "Review and corrections").
 * Fixations: `mapping status == "mapped"` (default threshold: at least half of the fixation's gaze
   samples mapped). `partially_mapped` fixations carry coordinates but are excluded from the figures.
 * Report coverage with denominators from `summary.json` (`localization.localization_coverage`,
@@ -421,7 +512,7 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `section id` | string |  | copied from gaze.csv (Cloud format only) |
 | `recording id` | string |  | recording identifier |
 | `timestamp [ns]` | integer (int64) | ns, UTC epoch | original gaze timestamp, unchanged |
-| `mapping status` | string |  | mapped / not_localized / bracket_not_localized / no_scene_frame / invalid_gaze / off_plane / outside_window. mapped: reference localized in the assigned frame and gaze transformed; not_localized: the assigned frame failed localization (reason in 'frame localization status'); bracket_not_localized: sync 'interpolate' and one of the two frames around the sample was not localized; no_scene_frame: no frame within the maximum time offset; invalid_gaze: missing gaze or outside the calibrated range of the lens model; off_plane: gaze ray does not meet the reference plane in front of the camera; outside_window: sample outside the analysed time window |
+| `mapping status` | string |  | mapped / not_localized / bracket_not_localized / no_scene_frame / invalid_gaze / off_plane / outside_window. mapped: reference localized in the assigned frame and gaze transformed; not_localized: the assigned frame failed localization (reason in 'frame localization status'); bracket_not_localized: sync 'interpolate' and one of the two frames around the sample was not localized; no_scene_frame: no frame within the maximum time offset; invalid_gaze: missing gaze or outside the calibrated range of the lens model; off_plane: gaze ray does not meet the reference plane in front of the camera; outside_window: sample outside the analysed time window; *with corrections only*: also rejected_in_review: the sample belongs to a fixation placed by hand and had been mapped automatically (its automatic position is in an export without corrections) |
 | `gaze detected in reference image` | logical (NA if not mapped) |  | TRUE if the mapped point lies inside the reference image; FALSE if mapped but outside; empty if not mapped |
 | `gaze position in reference image x [px]` | double | reference px | x in reference image pixels (origin top-left, integer values at pixel centres); empty if not mapped; may lie outside 0..width-1 |
 | `gaze position in reference image y [px]` | double | reference px | as x |
@@ -433,13 +524,14 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `scene frame timestamp [ns]` | integer (int64) | ns, UTC epoch | timestamp of that scene frame |
 | `frame time offset [ms]` | double | ms | gaze timestamp minus scene frame timestamp |
 | `frame sync` | string |  | how the mapped position was obtained: interpolated (blend of the mappings through the two bracketing frames, by time), nearest / backward (single frame), nearest_fallback (only with interpolation_fallback=True: a bracketing frame was not localized, the nearest localized frame was used); empty if not mapped |
-| `frame localization status` | string |  | localization result of the assigned frame: localized or the rejection reason (too_few_keypoints, too_few_matches, no_homography, too_few_inliers, low_inlier_ratio, high_reprojection_error, implausible_geometry, low_inlier_coverage, photometric_mismatch, not_processed); *with tracking* also tracked or a tracking rejection reason (tracking_gap_too_long, tracking_too_few_points, tracking_forward_backward_error, tracking_sides_disagree, tracking_implausible_geometry, tracking_photometric_mismatch: the frame lies in a gap between localized frames that was not tracked; its own result is 'detection status' in frame_localizations.csv) |
+| `frame localization status` | string |  | localization result of the assigned frame: localized or the rejection reason (too_few_keypoints, too_few_matches, no_homography, too_few_inliers, low_inlier_ratio, high_reprojection_error, implausible_geometry, low_inlier_coverage, photometric_mismatch, not_processed); *with tracking* also tracked or a tracking rejection reason (tracking_gap_too_long, tracking_too_few_points, tracking_forward_backward_error, tracking_sides_disagree, tracking_implausible_geometry, tracking_photometric_mismatch: the frame lies in a gap between localized frames that was not tracked; its own result is 'detection status' in frame_localizations.csv); *with corrections only*: also rejected_in_review (a reviewer rejected the frame's detection) |
 | `mapped via tracked frame` | logical (NA if not mapped) |  | *with tracking only*: TRUE if a frame used for the mapping (sync 'interpolate': either of the two frames) has status 'tracked'; FALSE if mapped through localized frames only; empty if not mapped. The rows with FALSE are mapped exactly as without tracking |
 | `fixation id` | integer |  | copied from the input; empty if the sample is not part of a fixation |
 | `blink id` | integer |  | copied from the input (Cloud format) |
 | `worn` | double | 0/1 | copied from the input |
 | `gaze x [px]` | double | scene px | original gaze in scene camera pixels (distorted image), unchanged |
 | `gaze y [px]` | double | scene px | as x |
+| `corrected` | logical |  | *with corrections only*: TRUE if a correction changed this row (mapping status or position) compared with the automatic result: the sample was mapped through a frame rejected in review, or belongs to a fixation placed by hand |
 
 ### `fixations_mapped.csv`
 
@@ -452,7 +544,7 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `end timestamp [ns]` | integer (int64) | ns, UTC epoch | unchanged |
 | `duration [ms]` | double | ms | unchanged (from the fixation detector, not recomputed) |
 | `mapping status` | string |  | mapped: at least 'min_fixation_mapped_fraction' (default 0.5) of the fixation's gaze samples were mapped; partially_mapped: some but fewer; otherwise the most frequent gaze status of its samples |
-| `mapping method` | string |  | gaze_samples: position = mean of the individually mapped gaze samples; centroid: no gaze samples available, the scene-space centroid was mapped through the frame nearest to the fixation midpoint |
+| `mapping method` | string |  | gaze_samples: position = mean of the individually mapped gaze samples; centroid: no gaze samples available, the scene-space centroid was mapped through the frame nearest to the fixation midpoint; *with corrections only*: manual: position placed by a reviewer (corrections.csv): median = that position, dispersion and sample fractions empty, its gaze samples are not mapped |
 | `fixation detected in reference image` | logical (NA if not mapped) |  | mean position inside the reference image |
 | `fixation x [px]` | double | reference px | mean of the mapped gaze samples (Pupil Cloud convention) |
 | `fixation y [px]` | double | reference px | as x |
@@ -468,6 +560,10 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `mapped sample fraction` | double | 0-1 | mapped gaze samples / gaze samples |
 | `samples in reference image fraction` | double | 0-1 | fraction of mapped samples inside the image |
 | `mean local image similarity` | double | ZNCC | mean 'local image similarity' of the mapped samples |
+| `corrected` | logical |  | *with corrections only*: TRUE if the fixation was placed by hand or changed by a frame rejection (status, method, position or mapped gaze samples differ from the automatic result) |
+| `automatic mapping status` | string |  | *with corrections only*: 'mapping status' of the automatic result (without corrections) |
+| `automatic fixation x [px]` | double | reference px | *with corrections only*: 'fixation x [px]' of the automatic result; empty if it had none |
+| `automatic fixation y [px]` | double | reference px | as x |
 
 ### `frame_localizations.csv`
 
@@ -476,9 +572,10 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `recording id` | string |  | recording identifier |
 | `scene frame index` | integer |  | 0-based frame index |
 | `timestamp [ns]` | integer (int64) | ns, UTC epoch | scene frame timestamp |
-| `localization status` | string |  | localized, a rejection reason, or not_processed (outside the window); *with tracking* also tracked or a tracking rejection reason (tracking_gap_too_long, tracking_too_few_points, tracking_forward_backward_error, tracking_sides_disagree, tracking_implausible_geometry, tracking_photometric_mismatch) |
+| `localization status` | string |  | localized, a rejection reason, or not_processed (outside the window); *with tracking* also tracked or a tracking rejection reason (tracking_gap_too_long, tracking_too_few_points, tracking_forward_backward_error, tracking_sides_disagree, tracking_implausible_geometry, tracking_photometric_mismatch); *with corrections only*: also rejected_in_review |
 | `detection status` | string |  | *with tracking only*: result of the frame's own localization: localized, a localization rejection reason or not_processed (= 'localization status' without tracking) |
 | `reference image localized` | logical |  | TRUE if status is localized (FALSE for tracked frames) |
+| `review` | string |  | *with corrections only*: accepted / rejected by a reviewer (corrections.csv); empty if not reviewed |
 | `keypoints` | integer |  | SIFT keypoints detected in the frame |
 | `matches` | integer |  | descriptor matches passing ratio test and mutual check |
 | `inliers` | integer |  | matches consistent with the homography |
@@ -493,7 +590,7 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `tracking forward-backward error [px]` | double | recorded scene px | *with tracking only*: median distance by which the points tracked into this frame miss their position in the previous frame when tracked back; points above tracking.max_fb_error_px (1 px) are dropped |
 | `tracking side disagreement [px]` | double | reference px | *with tracking only*: largest difference, at the reference positions of the tracked points, between the homographies tracked from the two sides of the gap in this frame, and of each side at the localized frame on the other side (a scene point mapped to the reference by both; at most tracking.max_disagreement_px, 2 px, for tracked frames); empty if the gap could not be tracked across |
 | `tracking photometric score` | double | ZNCC | *with tracking only*: as 'photometric score', for the tracked homography (at least tracking.min_photometric_score, 0.35, for tracked frames); empty if the gap could not be tracked across |
-| `h11 .. h33` | double |  | homography undistorted scene px -> reference px (row-major); empty if not localized (*with tracking*: unless localized or tracked) |
+| `h11 .. h33` | double |  | homography undistorted scene px -> reference px (row-major); empty if not localized (*with tracking*: unless localized or tracked); *with corrections only*: frames rejected_in_review keep the rejected automatic homography (not used for mapping) |
 
 ### `aoi_metrics.csv`
 
@@ -516,6 +613,7 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `gaze dwell [ms]` | double | ms | gaze samples x gaze sample interval (median interval, as the gaze heatmap) |
 | `dwell share of reference` | double | 0-1 | gaze samples / mapped gaze samples inside the reference image; overlapping AOIs can sum to more than 1 |
 | `dwell share of exposure` | double | 0-1 | gaze samples / mapped gaze samples = gaze dwell / exposure |
+| `corrected fixations` | integer |  | *with corrections only*: of 'fixations', those with corrected = TRUE in fixations_mapped.csv |
 
 ### `aoi_fixations.csv`
 
@@ -529,6 +627,7 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `aoi` | string |  | AOI name; one row per fixation and AOI |
 | `in aoi` | logical (NA if not mapped) |  | assignment by the configured rule (aoi.fixation_rule): 'position' (default) = mapped fixation position inside the AOI; 'samples' = at least aoi.min_sample_fraction (0.5) of its mapped gaze samples inside (position if it has none); empty if the fixation is not 'mapped' (unknown) |
 | `aoi sample fraction` | double | 0-1 | share of the fixation's mapped gaze samples inside the AOI; empty if it has none |
+| `corrected` | logical |  | *with corrections only*: as in fixations_mapped.csv |
 ### `summary.json` (main keys)
 
 | key | content |
@@ -542,6 +641,7 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 | `localization` | frames in window, localized, coverage, status counts, median inliers / reprojection error / photometric score, cache use; *with tracking* also `frames_tracked`, `coverage_with_tracking` ((localized + tracked) / analysed) and `tracking` (gaps, gaps longer than the maximum, frames tracked, frames per tracking rejection reason, seconds) |
 | `gaze` | samples in window, status counts, mapped, coverage, inside counts, possibly occluded, frame-time offsets; *with tracking* also `mapped_via_tracked_frame` |
 | `fixations` | counts by status, mapped inside, total duration of mapped fixations inside the image |
+| `corrections` | only if the recording has a correction log: file, events, actions in effect / not applied, reviewers, frames rejected, fixations placed (count, moved, duration), gaze samples unmapped (section "Review and corrections") |
 | `aois` | `null` without AOIs; else `source` (AOI file or "given"), `count`, `names`, `window_ns` (window start/end used for the AOI metrics), `image_sha256_matches` (`false`: the AOI file was saved for other pixels of a same-size image - check the AOIs); the assignment rules are in `config.aoi` |
 | `outputs.report` | `report.html`: file name and size in bytes |
 | `outputs.heatmaps` | per weighting: unit, sigma, palette (colours of the PNG only; the density files do not depend on it), number of points, total weight, density maximum |
