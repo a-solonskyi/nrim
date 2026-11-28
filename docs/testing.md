@@ -918,6 +918,16 @@ first needed a scroll bar (macOS fonts are wider than offscreen): shortened. Tes
 only on the selected row, cross rejects, check mark accepts), `test_aoi_editor` (icons, names). Suites: project `.venv`
 143 passed, 2 skipped; Neon Player env 165 passed; the six UI tests passed on `QT_QPA_PLATFORM=cocoa`.
 
+**Third look (2026-11-29):** the Review picture was washed out whenever the image had AOIs: the thin frame around the
+picture was drawn with the brush the AOI labels left behind (white, 225/255 opaque), which filled the whole picture
+(offscreen renders had no AOIs, so it was not seen). Fixed (no fill), and Review no longer draws AOIs at all (user: not
+needed there; they are edited in the AOI window). A ring pushed to the edge could sit under the zoom buttons or the scene
+square (frame 4654: gaze above the picture, right under "- Fit +"); edge rings now move to the nearest free place beside
+them. Tests (`test_review_panel`): an AOI file next to the image is not shown, the picture's colours in the middle match
+the image (mean of 40 x 40 px, also at Retina resolution on cocoa), gaze far off at three corners is drawn outside the
+overlays and inside the view. Rendered with cat_study frame 4654: ring left of the zoom buttons, arrow up, cat in its own
+colours. Suites: project `.venv` 143 passed, 2 skipped; Neon Player env 165 passed; six UI tests passed on cocoa.
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like

@@ -252,6 +252,8 @@ class AOICanvas(QWidget):
         self._mouse: QPointF | None = None
         self.zoom, self.center = 1.0, None  # center: reference px in the middle of the widget (None = image centre)
         self.marks: dict = {}  # review: "samples" (n x 2), "auto", "placed" ((x, y) or None), reference px
+        self.avoid: list[QRectF] = []  # review: areas covered by overlays (zoom buttons, scene square), widget px
+        self.drawn: dict[str, QPointF] = {}  # where the rings were drawn last ("auto", "placed", "gaze"), widget px
         self.setMinimumSize(320, 320)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -465,7 +467,14 @@ class AOICanvas(QWidget):
         if e != c:
             d = np.array([c.x() - e.x(), c.y() - e.y()])
             d /= np.hypot(*d)
-            c, r = e, 9.0
+            r = 9.0
+            for a in self.avoid:  # not under the zoom buttons or the scene square: the nearest free place beside them
+                g = a.adjusted(-r - 14, -r - 14, r + 14, r + 14)
+                if g.contains(e):
+                    free = [q for q in (QPointF(e.x(), g.top()), QPointF(e.x(), g.bottom()), QPointF(g.left(), e.y()),
+                                        QPointF(g.right(), e.y())) if m <= q.x() <= self.width() - m and m <= q.y() <= self.height() - m]
+                    e = min(free, key=lambda q: abs(q.x() - e.x()) + abs(q.y() - e.y()), default=e)
+            c = e
             base, n = c + QPointF(*(d * (r + 3))), QPointF(-d[1] * 5, d[0] * 5)
             p.setPen(QPen(QColor("white"), 1))
             p.setBrush(QColor(colour))
@@ -480,10 +489,11 @@ class AOICanvas(QWidget):
     def _paint_marks(self, p: QPainter) -> None:
         """The current frame's gaze (orange ring) and, in review: the fixation's automatically mapped samples (dots), its
         automatic position (blue ring) and the position placed by hand (dashed violet ring)."""
-        m = self.marks
+        m, self.drawn = self.marks, {}
         if self.mode == "review":  # where the picture ends: gaze outside it is drawn around it
             s, ox, oy = self._fit()
             p.setPen(QPen(QColor(255, 255, 255, 90), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)  # the AOI labels leave a white brush: it whitened the whole picture
             p.drawRect(QRectF(ox, oy, self.image.width() * s, self.image.height() * s))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(42, 120, 214, 160))
@@ -493,10 +503,10 @@ class AOICanvas(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         for key, colour, dash in (("auto", "#2a78d6", Qt.PenStyle.SolidLine), ("placed", REVIEW_COLOUR, Qt.PenStyle.DashLine)):
             if m.get(key) is not None:
-                self._ring(p, *m[key], colour, dash=dash)
+                self.drawn[key] = self._ring(p, *m[key], colour, dash=dash)
         for x, y in np.asarray(self.gaze, dtype=float).reshape(-1, 2):
             if np.isfinite(x) and np.isfinite(y):
-                self._ring(p, x, y, "#eb6834", 12.0)
+                self.drawn["gaze"] = self._ring(p, x, y, "#eb6834", 12.0)
 
 
 class NameDelegate(QStyledItemDelegate):
@@ -844,18 +854,12 @@ class ReviewPanel(QWidget):
 
     changed = Signal()
 
-    def __init__(self, reference_bgr: np.ndarray, aoi_file: Path | None = None, image_file: str = "") -> None:
+    def __init__(self, reference_bgr: np.ndarray, image_file: str = "") -> None:
         super().__init__()
         self.setWindowTitle(f"Review fixations - {image_file}" if image_file else "Review fixations")
         self.setMinimumWidth(420)
         rgb = np.ascontiguousarray(reference_bgr[:, :, ::-1])
         h, w = rgb.shape[:2]
-        aois: list[dict] = []
-        if aoi_file is not None and Path(aoi_file).is_file():
-            try:
-                aois = load_aois(aoi_file, w, h)[0]  # shown for orientation; edited in the AOI window
-            except ValueError:
-                pass  # the AOI window reports an unreadable AOI file
         self.session: ReviewSession | None = None
         self.k, self.adhoc = -1, None  # queue item shown; an item outside the queue ("fixation at the playhead")
         self.frame, self.ts = -1, None  # Neon Player's current scene frame / time (set by the plugin)
@@ -865,7 +869,8 @@ class ReviewPanel(QWidget):
         self._user_open: set = set()  # groups the reviewer opened; the current item's group is always open
         self.decide: dict[str, QToolButton] = {}  # check mark / cross on the selected row (_row_buttons)
 
-        self.canvas = AOICanvas(QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy(), aois)
+        # no AOIs here: they covered the picture the reviewer judges (user, 2026-11-29); they are edited in the AOI window
+        self.canvas = AOICanvas(QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy(), [])
         self.canvas.mode = "review"
         self.canvas.setCursor(Qt.CursorShape.CrossCursor)
         self.canvas.placed.connect(self.review_place)
@@ -957,6 +962,8 @@ class ReviewPanel(QWidget):
             x -= b.sizeHint().width()
             b.move(x, m)
             x -= 4
+        buttons = QRectF(x + 4, m, w - m - x - 4, max(b.sizeHint().height() for b in self.zoom_buttons))
+        self.canvas.avoid = [buttons, QRectF(self.crop.geometry())]
 
     def _zoom(self, factor: float) -> None:
         self.canvas.zoom_at(QPointF(self.canvas.width() / 2, self.canvas.height() / 2), factor)
@@ -2260,7 +2267,7 @@ class ReferenceImageMapperPlugin(Plugin):
             return
         ref = Path(self._reference_image)
         if self._panel is None:
-            self._panel = ReviewPanel(self._ref.image, aoi_path(ref), ref.name)
+            self._panel = ReviewPanel(self._ref.image, ref.name)
             self._panel.changed.connect(self._review_timeline)
             self._dock = self._dock_panel(self._panel, f"Review fixations - {ref.name}")
         if self._dock is not None:

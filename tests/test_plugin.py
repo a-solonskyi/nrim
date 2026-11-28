@@ -519,7 +519,9 @@ def test_review_panel(plugin_module, e2e_recording, gap, tmp_path):
     s = session(e2e_recording.cloud_dir, e2e_recording.reference_path, gap["table"], log)
     s.reviewer = ""
     img = cv2.imread(str(e2e_recording.reference_path))
-    v = mod.ReviewPanel(img, tmp_path / "poster.aois.json", "poster.png")
+    mod.save_aois(tmp_path / "poster.aois.json", [mod.rectangle("whole", 0, 0, img.shape[1] - 1, img.shape[0] - 1)],
+                  img.shape[1], img.shape[0], "")  # an AOI file next to the image: not shown in Review
+    v = mod.ReviewPanel(img, "poster.png")
     seeks, steps, changed = [], [], []
     v.changed.connect(lambda: changed.append(1))
     t0 = int(s.table.frame_timestamps_ns[0])
@@ -631,8 +633,18 @@ def test_review_panel(plugin_module, e2e_recording, gap, tmp_path):
     v._fill_queue()
     v.review_select(len(s.queue) - 1)
     v.update_frame(f, ts_f, np.array([[-5000.0, -5000.0]]), None)
-    c.grab()
-    assert set(v.decide) == {"accept", "reject"} and c.zoom == 1.0
+    shot = c.grab().toImage()
+    assert set(v.decide) == {"accept", "reject"} and c.zoom == 1.0 and c.aois == []  # no AOIs in Review
+    # the picture keeps its colours (a white fill had covered it): mean of the middle 40 x 40 px vs. the image there
+    dpr, (cx, cy) = shot.devicePixelRatio(), (c.width() / 2, c.height() / 2)
+    seen = np.mean([[(q := shot.pixelColor(int((cx + dx) * dpr), int((cy + dy) * dpr))).blue(), q.green(), q.red()]
+                    for dx in range(-20, 21, 4) for dy in range(-20, 21, 4)], axis=0)
+    (x0, y0), (x1, y1) = c.to_ref(QPointF(cx - 20, cy - 20)), c.to_ref(QPointF(cx + 20, cy + 20))
+    assert np.abs(seen - img[int(y0):int(y1) + 1, int(x0):int(x1) + 1].reshape(-1, 3).mean(axis=0)).max() < 25
+    for far in ((1e5, -1e5), (-1e5, 1e5), (1e5, 1e5)):  # gaze far away beside the zoom buttons / the scene square
+        v.update_frame(f, ts_f, np.array([far]), None)
+        c.grab()
+        assert not any(a.contains(c.drawn["gaze"]) for a in c.avoid) and c.rect().contains(c.drawn["gaze"].toPoint()), far
     assert v.task.text() == "Review frames" and v.item_label.text().startswith("Is the orange ring")
     n = len(load_log(log))
     QTest.mouseClick(c, Qt.MouseButton.LeftButton, pos=c.rect().center())
