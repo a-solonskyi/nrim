@@ -40,7 +40,7 @@ dependencies** (`uv.lock`) in a separate environment next to the project (not in
 repo); neon-rim is added to it as an editable install. The project's `.venv` is unchanged.
 
 ```bash
-cd ..
+cd ..                                          # the folder that contains this repository
 git clone --depth 1 --branch v6.1.1 https://github.com/pupil-labs/neon-player.git neon-player-6.1.1
 cd neon-player-6.1.1
 python3.12 -m venv .venv                       # Neon Player requires Python >= 3.12
