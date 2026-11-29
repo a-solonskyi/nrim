@@ -259,7 +259,7 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   undo restores the original exactly; manual test by the user on p004.
 * Size: L. Model: Opus 5.5 high (Fable 5.2 high if the interaction logic gets complicated).
   Benefits from item 1 (corrections change AOI metrics).
-* **Done 2026-11-28** (`docs/testing.md` 1m), user's manual test on p004 / cat_study pending: `src/neon_rim/review.py`,
+* **Done 2026-11-28** (`docs/testing.md` 1m), user's manual test done 2026-11-29: `src/neon_rim/review.py`,
   plugin button *Review fixations* (a panel docked into Neon Player's window, layout "A" of the design canvas; timeline row *Review*,
   layout "D"; both chosen by the user after the first manual test), `corrections.csv`, columns `corrected` (gaze, fixations, AOI fixations),
   `automatic mapping status` / `automatic fixation x/y [px]`, `review` (frames), `corrected fixations` (AOI metrics), frame

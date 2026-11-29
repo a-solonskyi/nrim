@@ -847,7 +847,7 @@ change. `test_review_mode` (now `test_review_panel`) checks both (Down / Up: the
 the fix: project `.venv` 143 passed, 2 skipped; Neon Player env 164 passed.
 
 Not checked: the Review mode in the real Neon Player window with a person (only offscreen, scripted; the user's manual test
-on cat_study and p004 is pending - steps in the session summary); trackpad pinch (only Cmd+wheel is scripted); the global
+on cat_study and p004: done 2026-11-29, see *Manual test done* at the end of this section); trackpad pinch (only Cmd+wheel is scripted); the global
 *Reviewer* setting being saved by Neon Player across sessions (it is set on the plugin's global properties; if Neon Player
 does not save it, the name is asked again); p004 queue sizes (estimate only, from the screening); a study where reviewers
 correct many recordings (batch re-runs only the changed ones, tested with one).
@@ -927,6 +927,11 @@ the image (mean of 40 x 40 px, also at Retina resolution on cocoa), gaze far off
 overlays and inside the view. Rendered with cat_study frame 4654: ring left of the zoom buttons, arrow up, cat in its own
 colours. Suites: project `.venv` 143 passed, 2 skipped; Neon Player env 165 passed; six UI tests passed on cocoa.
 
+**Manual test done (user, 2026-11-29):** the Review panel tested by the user in the real Neon Player window (macOS,
+packaged Neon Player 6.1.1) after the third look: passed. This closes the pending manual test of plan item 5 and the
+"Not checked" points above that waited for it (the panel docked and floating, the timeline row, icons and marks in the
+dark window).
+
 ## 1n. Pilot release checks by the user (v0.9.0, 2026-11-29)
 
 Done by the user on the real Mac (macOS, packaged Neon Player 6.1.1), with real Neon recordings. The
@@ -938,6 +943,7 @@ user's result files are not stored in the repository.
 | Pupil Cloud downloads | passed: `cat_study` and `p004` downloaded from Pupil Cloud itself, processed like the native recordings |
 | batch processing | passed: `neon-rim batch` on real recordings with a folder of reference images |
 | study report | passed: the study's `report.html` opened and checked (a self-contained HTML file; no browser-specific features) |
+| Review panel (plan item 5) | passed: manual test in Neon Player (1m, *Manual test done*) |
 | platform | macOS: supported (plugin in the packaged Neon Player 6.1.1, CLI). **Windows: untested.** |
 
 Release: version 0.9.0 (`pyproject.toml`, `neon_rim.__version__`); the plugin zip is built with
