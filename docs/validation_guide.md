@@ -1,12 +1,14 @@
 # Validation guide: testing with your own Neon recordings and Neon Player
 
-Everything in this project was tested on synthetic recordings and on one public Neon
-recording without a reference target (see `testing.md`). Before using the module for a
-study, validate it on recordings that resemble your study. Plan about 2-3 hours.
+The module was tested on synthetic recordings with exact ground truth and validated by the user on
+real Neon recordings (2D photos and 2D photos of 3D objects as reference images, native and Pupil
+Cloud recordings, whole studies; `testing.md` 1n). It works best with flat or flat-like stimuli.
+Before using it for a new type of stimulus, validate it on recordings that resemble your study.
+Plan about 2-3 hours.
 
 ## 0. Installation
 
-**Standalone tool** (macOS/Windows/Linux, Python 3.10-3.13):
+**Standalone tool** (Python 3.10-3.13; tested on macOS, Windows untested):
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
@@ -14,7 +16,7 @@ pip install -e ".[opencv,native,video]"                # in the repository folde
 neon-rim --version
 ```
 
-**Neon Player plugin** (Neon Player 6.x; tested here only with 6.1.1 run from source):
+**Neon Player plugin** (tested with Neon Player 6.1.1 on macOS, packaged app and from source; Windows untested):
 
 ```bash
 python tools/install_plugin.py           # copies to ~/Pupil Labs/Neon Player/plugins/reference_image_mapper

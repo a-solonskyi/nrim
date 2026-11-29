@@ -328,5 +328,6 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
 7. **6. Gap filling** (M) - more coverage; possibly faster high-quality runs.
 8. **5. Review and correction** (L) - last, because it builds on AOIs and on the final outputs.
 
-Still outstanding and independent of all items: the **real-data validation** with the dot poster
-(`docs/validation_guide.md`) - needed before publishing any accuracy-dependent result.
+Real-data validation: done by the user for the pilot release v0.9.0 (2026-11-29, `docs/testing.md` 1n) on
+2D photos and 2D photos of 3D objects, native and Pupil Cloud recordings, batch and study report; macOS only
+(Windows untested). More stimulus types are to be validated in later versions.

@@ -2,12 +2,13 @@
 
 ## Reference image
 
-The picture to look for in the scene video: a photo or scan of a **flat** target (poster, page,
-screen, painting). Its pixels define the coordinate system of all exported gaze positions.
+The picture to look for in the scene video: a photo or scan of the target (poster, page, screen,
+package, a textured object). Its pixels define the coordinate system of all exported gaze positions.
 
 * Use a sharp, well-lit, straight-on (frontal) image of the whole target, cropped to the target.
-* Works poorly for 3D objects (shelves, displays), very low-texture or repetitive images, and
-  photos taken at an angle.
+* Works best with flat or flat-like targets; less reliably with deep 3D scenes (shelves with
+  products at different depths, whole displays), very low-texture or repetitive images, and photos
+  taken at an angle.
 
 ## Image check
 

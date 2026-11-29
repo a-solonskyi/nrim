@@ -259,10 +259,12 @@ the reviewer of every action, so this can be added later).
   (DISK+LightGlue, LoFTR; tested offline on two frames) found more matches, but they did not
   support a single homography for the display - the problem is the 3D geometry, not only the
   feature detector.
-* **Planar targets only.** One homography models one plane. A shelf with products at
-  different depths, cylindrical packaging (cans, bottles), curved or deformable surfaces, and
-  3D displays are mapped approximately at best; errors grow with depth variation and viewing
-  angle. Use one reference image per (approximately) planar face.
+* **Works best with flat or flat-like targets.** One homography models one plane. Shallow objects
+  work in practice (real recordings, user's check 2026-11-29: a cat-shaped pillow photographed
+  frontally); a shelf with products at different depths, cylindrical packaging (cans, bottles),
+  strongly curved or deformable surfaces, and deep 3D displays are mapped approximately at best;
+  errors grow with depth variation and viewing angle. Use one reference image per (approximately)
+  flat face.
 * **Changing content.** Screens, packaging that differs from the reference (new print run,
   price labels), or lighting that changes the appearance strongly reduce matching.
 * **Repetitive patterns.** Identical repeated elements (rows of the same product, tiled

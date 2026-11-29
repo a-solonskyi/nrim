@@ -383,12 +383,11 @@ participants.csv row without a recording; plus a folder that is not a recording.
 | full suite, project `.venv` | `pytest` | 107 passed, 2 skipped (plugin tests: no Neon Player; interaction test: no Qt WebEngine - both expected) |
 | study tests alone | `pytest tests/test_study.py` | 13 passed (34 s; 30 s of it generating and processing the study) |
 
-Not checked: Pupil Cloud downloads made by Pupil Cloud itself (one folder per recording is assumed);
-large studies (memory is bounded by design - combined CSVs are streamed in chunks, one recording in
-memory at a time - but not measured beyond these recordings); the study report in Safari; a
+Checked later by the user (1n): Pupil Cloud downloads made by Pupil Cloud itself, batch on real recordings, the
+study report. Not checked: large studies (memory is bounded by design - combined CSVs are streamed in chunks, one recording in
+memory at a time - but not measured beyond these recordings); a
 `participants.csv` saved by Excel with `;` separators (not supported: comma-separated only).
-Deferred: a real multi-recording study with a participants.csv (only one real recording exists so far;
-the user's manual check of the study report waits until real study data is available).
+The user's batch run and study report check on real recordings: section 1n (2026-11-29).
 
 ## 1k. Faster screening (development plan 3, 2026-11-27)
 
@@ -590,7 +589,7 @@ same frames and window, `check-references`, `--start-event` / `--start-ns`, `--s
 
 Not checked: the new report layout viewed by the user (the first fast-mode report was viewed in the
 browser and led to the layout changes above); a recording with long unworn periods (none available: skip-unworn's benefit is not
-measured where it would matter); Pupil Cloud-format recordings on real data (only native); other
+measured where it would matter); other
 machines - the matrix product's gain depends on the BLAS (Apple Accelerate here; untested with OpenBLAS
 on Linux/Windows); `--full` together with the fast mode on real data. Not done (follow-ups): the same
 matrix-product matching for `neon-rim map` / `batch` (out of scope here); decoding only around the
@@ -928,6 +927,26 @@ the image (mean of 40 x 40 px, also at Retina resolution on cocoa), gaze far off
 overlays and inside the view. Rendered with cat_study frame 4654: ring left of the zoom buttons, arrow up, cat in its own
 colours. Suites: project `.venv` 143 passed, 2 skipped; Neon Player env 165 passed; six UI tests passed on cocoa.
 
+## 1n. Pilot release checks by the user (v0.9.0, 2026-11-29)
+
+Done by the user on the real Mac (macOS, packaged Neon Player 6.1.1), with real Neon recordings. The
+user's result files are not stored in the repository.
+
+| check | result |
+|---|---|
+| validation on real data | passed: reference images that are 2D photos of flat stimuli and 2D photos of 3D objects (`cat.jpg`: a cat-shaped pillow); more stimulus types are to be validated in later versions |
+| Pupil Cloud downloads | passed: `cat_study` and `p004` downloaded from Pupil Cloud itself, processed like the native recordings |
+| batch processing | passed: `neon-rim batch` on real recordings with a folder of reference images |
+| study report | passed: the study's `report.html` opened and checked (a self-contained HTML file; no browser-specific features) |
+| platform | macOS: supported (plugin in the packaged Neon Player 6.1.1, CLI). **Windows: untested.** |
+
+Release: version 0.9.0 (`pyproject.toml`, `neon_rim.__version__`); the plugin zip is built with
+`python tools/install_plugin.py --zip reference_image_mapper_plugin.zip`. The version is part of the
+localization cache key, so the first run after the update localizes again (once per recording x image).
+The golden test of the 0.4.0 outputs (`test_outputs_without_tracking_equal_v040`) now treats the version string like
+the creation time (`tests/conftest.py`, `output_digest`). Suites: project `.venv` 143 passed, 2 skipped; Neon Player env
+165 passed.
+
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
 `python benchmarks/run_benchmarks.py` - 6-8 s recordings, 1600 x 1200 scene video with Neon-like
@@ -979,22 +998,20 @@ method (see `method.md`, Limitations).
 The same run exposed that v0.1.0 decoded every frame from the start of the video up to the
 analysis window (most of the 3-min run time for a window at minute 20). Fixed in v0.2.0.
 
-## 3. Not verified (cannot be tested in this environment)
+## 3. Not verified
 
-* Mapping accuracy, coverage and the occlusion flag on **real recordings of a reference target**
-  (no such public recording; no device).
+Updated for the pilot release (2026-11-29); the user's checks are in section 1n.
+
+* **Windows** (plugin and CLI) - untested. Linux only in the cloud test container, not with real recordings.
+* Neon Player versions other than 6.1.1 for the current plugin (6.1.0 was last checked with v0.3.0; the
+  docked Review panel, timeline row and Help button use Neon Player functions added since).
+* A dot-target accuracy table (`validation_guide.md`, check 5) - the user validated on real recordings
+  (1n), but no dot-error figures are stored here.
 * Real image formation: rolling shutter, auto-exposure, glare, print/screen appearance, real
-  motion blur; the timing assumption behind frame interpolation.
-* The **packaged Neon Player desktop application** (Nuitka build) on macOS/Windows: plugin
-  import from the user plugin folder, availability of `cv2`/`pandas` submodules, background-job
-  subprocesses, GUI interaction (buttons, file dialog, timeline, reference-view window updates
-  during playback). Only Neon Player 6.1.1 from source under Qt's offscreen platform was used;
-  the user's version is reported as 6.1.0.
-* Interactive GUI use: the overlay and reference view were rendered offscreen and inspected as
-  images, not operated by a person.
-* Pupil Cloud downloads produced by Pupil Cloud itself (the Cloud-format loader was tested on
-  files written according to the documented format).
-* Recordings longer than a few seconds (memory/time scale linearly; not measured beyond 8 s).
+  motion blur; the timing assumption behind frame interpolation (roadmap item 7).
+* Deep 3D scenes (shelves, whole displays) remain poorly supported (2b); stimulus types beyond those of
+  1n are to be validated in later versions.
+* Large studies (memory bounded by design, not measured beyond the user's study).
 
 ## 4. Known issues
 

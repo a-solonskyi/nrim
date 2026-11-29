@@ -1,16 +1,18 @@
 # neon-rim - offline reference image mapper for Pupil Labs Neon
 
-Maps gaze and fixations from Neon's scene video onto a **planar reference image** (poster,
-advertisement, flat package face, shelf label) - locally, offline, with an explicit status
-for every gaze sample. Usable as a command-line tool / Python library and as a
-**Neon Player plugin**.
+Maps gaze and fixations from Neon's scene video onto a **reference image** (poster,
+advertisement, package face, shelf label, printed or textured object) - locally, offline, with an
+explicit status for every gaze sample. It works best with flat or flat-like stimuli. Usable as a
+command-line tool / Python library and as a **Neon Player plugin**.
 
-> **Status (v0.4.0, MVP).** Tested on synthetic Neon-like recordings with exact ground truth,
-> on one public Neon recording (negative control) and inside Neon Player 6.1.1 run from source
-> in headless/offscreen mode. **Not yet validated on real recordings with a reference target,
-> on a physical Neon device.** First real-data use (a 3D retail display, see `docs/testing.md`)
-> confirmed that 3D displays are outside its scope. Follow
-> [`docs/validation_guide.md`](docs/validation_guide.md) before using it for a study.
+> **Status (v0.9.0, pilot release).** Tested on synthetic Neon-like recordings with exact ground
+> truth and, by the user, on real Neon recordings: 2D photos and 2D photos of 3D objects as reference
+> images (e.g. a cat-shaped pillow), native recordings and Pupil Cloud downloads of the same
+> recordings, single recordings in Neon Player and whole studies with `neon-rim batch` (study report
+> included). Further stimulus types will be validated in later versions. **Platform:** macOS
+> (packaged Neon Player 6.1.1); Windows is untested so far. Follow
+> [`docs/validation_guide.md`](docs/validation_guide.md) before using it for a new type of stimulus.
+> All terminal commands in one page: [`docs/commands.md`](docs/commands.md).
 
 ## What it does - and what it does not
 
@@ -39,8 +41,10 @@ for every gaze sample. Usable as a command-line tool / Python library and as a
   validation images/video and a provenance summary.
 
 It is **not** equivalent to Pupil Cloud's Reference Image Mapper, which reconstructs the scene in
-3D from a scanning recording: 3D shelves, rooms and curved objects are out of scope for this
-version. See [`docs/feasibility.md`](docs/feasibility.md) for the comparison and
+3D from a scanning recording. Each frame is matched to the reference image as one surface, so the
+closer the stimulus is to flat (posters, packages, displays seen from the front, shallow objects),
+the better it works; deep 3D scenes (shelves with products at different depths, whole rooms) work
+poorly. See [`docs/feasibility.md`](docs/feasibility.md) for the comparison and
 [`docs/method.md`](docs/method.md) for the method and limitations.
 
 ## Examples (synthetic test recording)
@@ -63,11 +67,11 @@ with Neon Player's own gaze and fixation layers, and the timeline row "Reference
 
 ## Installation
 
-Python 3.10-3.13.
+Python 3.10-3.13. Tested on macOS; Windows and Linux are untested with real recordings.
 
 ```bash
 git clone <this repository> neon-rim && cd neon-rim
-python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python -m venv .venv && source .venv/bin/activate        # Windows (untested): .venv\Scripts\activate
 pip install -e ".[opencv,native,video]"
 ```
 
@@ -80,6 +84,10 @@ video via PyAV), `test`. After installation no network access is needed.
 ```bash
 python tools/install_plugin.py            # -> ~/Pupil Labs/Neon Player/plugins/reference_image_mapper
 ```
+
+or unpack the release zip (`reference_image_mapper_plugin.zip`, built with
+`python tools/install_plugin.py --zip reference_image_mapper_plugin.zip`) into
+`~/Pupil Labs/Neon Player/plugins/`.
 
 Restart Neon Player, enable **Reference Image Mapper 2D** under *Plugins*, choose the
 reference image (the file dialog shows image files only) and what to **Analyse** (*Export window* =
@@ -104,6 +112,8 @@ When a reference image is selected it is checked in the background (a few second
 appears above the buttons (with its own **?**).
 
 ## Usage
+
+Every command with a short explanation: [`docs/commands.md`](docs/commands.md).
 
 ```bash
 # Pupil Cloud "Timeseries Data + Scene Video" folder, or a native recording folder
@@ -150,6 +160,7 @@ a PNG/JPEG reference image. Outputs: [`docs/output_format.md`](docs/output_forma
 |---|---|
 | [`docs/feasibility.md`](docs/feasibility.md) | sources inspected, approaches compared, selected architecture, MVP vs. Pupil Cloud |
 | [`docs/method.md`](docs/method.md) | processing steps, quality criteria, synchronisation, status codes, heatmaps, limitations |
+| [`docs/commands.md`](docs/commands.md) | all terminal commands with short explanations |
 | [`docs/output_format.md`](docs/output_format.md) | every output file and column, R import |
 | [`docs/testing.md`](docs/testing.md) | automated tests, benchmark results, what is and is not verified |
 | [`docs/validation_guide.md`](docs/validation_guide.md) | step-by-step validation with your own Neon recordings and Neon Player |

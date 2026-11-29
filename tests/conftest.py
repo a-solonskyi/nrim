@@ -11,6 +11,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from neon_rim import __version__  # noqa: E402
 from neon_rim.camera import CameraModel  # noqa: E402
 from neon_rim.synthetic import Scenario, generate_recording, make_background_image, make_reference_image  # noqa: E402
 
@@ -83,5 +84,7 @@ def output_digest(out_dir: Path, *roots: Path) -> dict:
             data = text.encode()
         elif p.name == "report.html":
             data = re.sub(rb'"created_utc":"[^"]*"', b'"created_utc":""', data)
+        # the version is run metadata like created_utc; golden digests were made with 0.4.0
+        data = data.replace(f'"{__version__}"'.encode(), b'"0.4.0"')
         out[str(p.relative_to(out_dir))] = hashlib.sha256(data).hexdigest()
     return out
