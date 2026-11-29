@@ -70,7 +70,7 @@ with Neon Player's own gaze and fixation layers, and the timeline row "Reference
 Python 3.10-3.13. Tested on macOS; Windows and Linux are untested with real recordings.
 
 ```bash
-git clone <this repository> neon-rim && cd neon-rim
+git clone https://github.com/a-solonskyi/neon-rim.git && cd neon-rim
 python -m venv .venv && source .venv/bin/activate        # Windows (untested): .venv\Scripts\activate
 pip install -e ".[opencv,native,video]"
 ```
