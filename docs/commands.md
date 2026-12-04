@@ -89,8 +89,9 @@ nrim synth demo --occluder --look-away --formats cloud native   # synthetic reco
 ## Plugin and development
 
 ```bash
-python tools/install_plugin.py                                  # install into Neon Player's plugin folder
+python tools/install_plugin.py                         # install into Neon Player's plugin folder
 python tools/install_plugin.py --zip nrim_plugin.zip   # build the plugin zip
-pytest -m "not slow"                                            # tests (~5 min); `pytest` = all
-python -m nrim.help_texts > docs/plugin_help.md             # after editing the "?" texts
+pytest -m "not slow"                                   # tests (~5 min); `pytest` = all
+python -m nrim.help_texts > docs/plugin_help.md        # after editing the "?" texts
+../neon-player-6.1.1/.venv/bin/python tools/render_screenshots.py   # README screenshots of Neon Player (~1 min)
 ```

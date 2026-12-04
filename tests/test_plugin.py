@@ -831,6 +831,18 @@ def test_install_script_vendors_engine(tmp_path):
     assert "# /// script" not in (d / "__init__.py").read_text()
 
 
+@pytest.mark.slow
+def test_render_screenshots_tool(tmp_path):
+    """tools/render_screenshots.py writes both README screenshots, the video painted in (not left black)."""
+    pytest.importorskip("pupil_labs.neon_recording")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "render_screenshots.py"), "--out", str(tmp_path)],
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr[-3000:]
+    win = cv2.imread(str(tmp_path / "neon_player_window.png"))
+    assert win.shape[:2] == (800, 1280) and win[100:500, 100:700].std() > 20  # scene video, not a flat area
+    assert cv2.imread(str(tmp_path / "neon_player_settings_1x.png")).shape[1] >= 380
+
+
 def _run_job(rec, env, tmp_path, *job, timeout=600):
     return subprocess.run([sys.executable, "-m", "pupil_labs.neon_player", str(rec), "--job", *job], env=env,
                           capture_output=True, text=True, timeout=timeout, cwd=tmp_path)

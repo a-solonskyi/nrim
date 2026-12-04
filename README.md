@@ -177,6 +177,7 @@ a PNG/JPEG reference image. Outputs: [`docs/output_format.md`](docs/output_forma
 src/nrim/               processing engine (camera, localization, mapping, recording I/O, viz, pipeline, CLI)
 neon_player_plugin/     Neon Player plugin (thin adapter)
 tools/install_plugin.py installs the plugin with a copy of the engine
+tools/render_screenshots.py  re-renders the README screenshots of Neon Player
 tests/                  pytest suite (synthetic data generated on the fly)
 benchmarks/             accuracy/robustness benchmark over synthetic scenarios
 ```

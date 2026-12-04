@@ -973,7 +973,9 @@ not investigated further.
 Screenshots `docs/images/neon_player_window.png` and `neon_player_settings_1x.png` re-rendered with the new
 name: real Neon Player 6.1.1 window offscreen (1280 x 800, 1x), synthetic native recording (`nrim synth
 --occluder`), plugin installed into a temporary HOME, localized with the `bg_localize` job; the scene video
-painted through Neon Player's own `render_to` (a plain `grab()` leaves the OpenGL video black).
+painted through Neon Player's own `render_to` (a plain `grab()` leaves the OpenGL video black). These steps
+are now `tools/render_screenshots.py` (needs the Neon Player env of 1b; checked by
+`test_render_screenshots_tool`, slow).
 
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
