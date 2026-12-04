@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_SRC = ROOT / "neon_player_plugin" / "nrim_plugin"
 ENGINE_SRC = ROOT / "src" / "nrim"
 NAME = "nrim_plugin"
-LEGACY_NAME = "reference_image_mapper"  # v0.9.0; same plugin class, so it must not stay next to the new one
 
 
 def build(dest_parent: Path) -> Path:
@@ -50,10 +49,6 @@ def main() -> int:
         return 0
     args.target.mkdir(parents=True, exist_ok=True)
     dest = build(args.target)
-    legacy = args.target / LEGACY_NAME
-    if (legacy / "__init__.py").exists():
-        shutil.rmtree(legacy)
-        print(f"removed the old version {legacy}")
     print(f"installed {dest}\nRestart Neon Player and enable 'NRIM 2D' under Plugins.")
     return 0
 

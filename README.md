@@ -91,13 +91,9 @@ and OpenCV that ship with Neon Player.
 2. Unpack it into Neon Player's `plugins` folder: `~/Pupil Labs/Neon Player/plugins/` on macOS
    (Windows, untested: `C:\Users\<you>\Pupil Labs\Neon Player\plugins\`). You get the folder
    `plugins/nrim_plugin`.
-3. Upgrading from v0.9.0 (named *Reference Image Mapper 2D*): delete the old folder
-   `plugins/reference_image_mapper`, otherwise Neon Player loads two copies. The plugin's settings in
-   each recording are kept; as after every update, the reference image is searched for again.
-4. Restart Neon Player.
+3. Restart Neon Player.
 
-From a clone of this repository, `python tools/install_plugin.py` does steps 2-3 (it removes the
-old folder itself), and `python tools/install_plugin.py --zip nrim_plugin.zip` builds the release zip.
+From a clone of this repository, `python tools/install_plugin.py` does step 2, and `python tools/install_plugin.py --zip nrim_plugin.zip` builds the release zip.
 
 In Neon Player, enable **NRIM 2D** under *Plugins*, choose the
 reference image (the file dialog shows image files only) and what to **Analyse** (*Export window* =

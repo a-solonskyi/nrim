@@ -819,10 +819,7 @@ def test_review_button_opens_docked_panel(plugin_module, e2e_recording, tmp_path
 
 
 def test_install_script_vendors_engine(tmp_path):
-    (tmp_path / "reference_image_mapper").mkdir()  # v0.9.0 install: same plugin class, must be removed
-    (tmp_path / "reference_image_mapper" / "__init__.py").write_text("")
     subprocess.run([sys.executable, str(ROOT / "tools" / "install_plugin.py"), "--target", str(tmp_path)], check=True, capture_output=True)
-    assert not (tmp_path / "reference_image_mapper").exists()
     d = tmp_path / "nrim_plugin"
     assert (d / "__init__.py").exists() and (d / "nrim" / "pipeline.py").exists()
     assert (d / "docs" / "method.md").exists() and (d / "nrim" / "help_texts.py").exists()  # Help window links

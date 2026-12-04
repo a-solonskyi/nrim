@@ -961,8 +961,7 @@ Mapper): plugin label and windows, CLI `nrim`, Python package `nrim`, plugin fol
 `nrim_plugin.zip`, export subfolder `<export folder>/nrim/`, repository `a-solonskyi/nrim`. Kept on purpose:
 the plugin class name `ReferenceImageMapperPlugin` (Neon Player keys plugin settings and the cache folder by
 it) and the file tags `neon-rim AOIs` / `neon-rim corrections 1` (saved AOIs and corrections stay readable).
-`tools/install_plugin.py` removes an old `plugins/reference_image_mapper` folder (same class: two copies
-would clash). The golden digests of v0.4.0 (`tests/data/tracking_off_v040`) are compared with the new names
+The golden digests of v0.4.0 (`tests/data/tracking_off_v040`) are compared with the new names
 mapped back (`tests/conftest.py`, `old_names`).
 
 Results: project `.venv` 142 passed, 2 skipped (`-m "not slow"`, before the digest fix 1 failed as
@@ -970,6 +969,11 @@ expected); Neon Player env, full `pytest`: **165 passed**. UI tests of `test_plu
 `QT_QPA_PLATFORM=cocoa`: no crash; 3 pixel/timing assertions fail (AOI label contrast, review panel, AOI
 editor or status box), and the same 3 fail on the pre-rename commit b15bb62 - not caused by the rename,
 not investigated further.
+
+Screenshots `docs/images/neon_player_window.png` and `neon_player_settings_1x.png` re-rendered with the new
+name: real Neon Player 6.1.1 window offscreen (1280 x 800, 1x), synthetic native recording (`nrim synth
+--occluder`), plugin installed into a temporary HOME, localized with the `bg_localize` job; the scene video
+painted through Neon Player's own `render_to` (a plain `grab()` leaves the OpenGL video black).
 
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 
