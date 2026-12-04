@@ -1,11 +1,11 @@
-# Terminal commands (neon-rim 0.9.0)
+# Terminal commands (nrim 0.9.1)
 
 Run everything from the project folder after activating the environment:
 
 ```bash
 cd neon-reference-image-mapper && source .venv/bin/activate
-neon-rim --version            # check the install
-neon-rim <command> --help     # every option of a command
+nrim --version            # check the install
+nrim <command> --help     # every option of a command
 ```
 
 Recordings may be native (from the Companion device / Neon Player) or Pupil Cloud downloads
@@ -14,7 +14,7 @@ Recordings may be native (from the Companion device / Neon Player) or Pupil Clou
 ## Before a run
 
 ```bash
-neon-rim check-references "path/to/image folder" -o reference_check.html
+nrim check-references "path/to/image folder" -o reference_check.html
 ```
 Traffic light (good / risky / unlikely) + advice per image: can it be found in a scene video?
 Rates the image only. A photo of a 3D scene can be rated *good* and still not be found.
@@ -22,7 +22,7 @@ Rates the image only. A photo of a 3D scene can be rated *good* and still not be
 ## One recording, one image
 
 ```bash
-neon-rim map path/to/recording image.jpg -o results/P01
+nrim map path/to/recording image.jpg -o results/P01
 ```
 Full mapping: gaze, fixations, AOI metrics, heatmaps, validation video, `report.html`.
 
@@ -42,7 +42,7 @@ Full mapping: gaze, fixations, AOI metrics, heatmaps, validation video, `report.
 ## One recording, many images (quick search)
 
 ```bash
-neon-rim screen path/to/recording "path/to/image folder" -o results/screen
+nrim screen path/to/recording "path/to/image folder" -o results/screen
 ```
 Which images appear, and when? Approximate (half resolution, coarse-to-fine). Report: `report.html`.
 
@@ -57,7 +57,7 @@ Which images appear, and when? Approximate (half resolution, coarse-to-fine). Re
 ## Many recordings, many images (a study)
 
 ```bash
-neon-rim batch "path/to/study folder" "path/to/image folder" -o results/study --participants participants.csv
+nrim batch "path/to/study folder" "path/to/image folder" -o results/study --participants participants.csv
 ```
 Every recording below the study folder x every image. Combined CSVs, data-quality table, pooled
 heatmaps, study `report.html`. Resumable: run the same command again after an interruption.
@@ -75,22 +75,22 @@ heatmaps, study `report.html`. Resumable: run the same command again after an in
 ## After a run
 
 ```bash
-neon-rim frame results/P01 --frames 120 450 --time-s 12.5
+nrim frame results/P01 --frames 120 450 --time-s 12.5
 ```
 Side-by-side validation images (scene + reference) for chosen frames of a finished `map` run.
 
 ## Settings and test data
 
 ```bash
-neon-rim config > settings.json          # all thresholds; edit, then pass --config settings.json
-neon-rim synth demo --occluder --look-away --formats cloud native   # synthetic recording with ground truth
+nrim config > settings.json          # all thresholds; edit, then pass --config settings.json
+nrim synth demo --occluder --look-away --formats cloud native   # synthetic recording with ground truth
 ```
 
 ## Plugin and development
 
 ```bash
 python tools/install_plugin.py                                  # install into Neon Player's plugin folder
-python tools/install_plugin.py --zip reference_image_mapper_plugin.zip   # build the plugin zip
+python tools/install_plugin.py --zip nrim_plugin.zip   # build the plugin zip
 pytest -m "not slow"                                            # tests (~5 min); `pytest` = all
-python -m neon_rim.help_texts > docs/plugin_help.md             # after editing the "?" texts
+python -m nrim.help_texts > docs/plugin_help.md             # after editing the "?" texts
 ```

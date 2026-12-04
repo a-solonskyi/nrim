@@ -53,7 +53,7 @@ measured; if an item goes badly at the recommended level, raise the effort one s
   measured table), CPU cores, Show outline, Export validation video, every button.
 * Acceptance: every visible control has an explanation; texts reviewed by the user for clarity.
 * **Done 2026-11-24** (`docs/testing.md` 1e); texts reviewed and approved by the user (2026-11-24).
-  Texts: `src/neon_rim/help_texts.py` = `docs/plugin_help.md`. Deviation: the "?" for the four
+  Texts: `src/nrim/help_texts.py` = `docs/plugin_help.md`. Deviation: the "?" for the four
   buttons sits under the button row, next to the status line (in the row it made the panel
   scroll sideways by 2 px); the buttons also keep their tooltips.
 
@@ -111,14 +111,14 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   e.g. "detectable down to 15 % of frame width and 45 deg viewing angle".
 * **Output:** traffic light (good / risky / unlikely) + concrete advice (photograph frontally,
   higher resolution, crop to the flat part, same lighting as in the store); HTML for a whole folder;
-  warning in the plugin when a weak image is selected; `neon-rim check-references FOLDER`.
+  warning in the plugin when a weak image is selected; `nrim check-references FOLDER`.
 * **Validation with real data:** run on the 40 images of the p004 screening (9 found, 31 not) and
   report how well the traffic light predicts which were found (contingency table). This is a real
   check, not only synthetic.
 * Acceptance: synthetic poster = good, low-texture and repetitive images = unlikely; agreement
   with the p004 outcome reported honestly (whatever it is).
 * Size: S-M. Model: Sonnet 5.5, high.
-* **Done 2026-11-25** (`docs/testing.md` 1h): `src/neon_rim/checker.py`, `neon-rim check-references`,
+* **Done 2026-11-25** (`docs/testing.md` 1h): `src/nrim/checker.py`, `nrim check-references`,
   plugin warning with "?" (*Image check*). Synthetic acceptance met. **p004: no predictive value** -
   all 40 images rated *good* (9 found, 31 not); the p004 images are uncropped photos of whole 3D
   displays, which the simulation treats as flat posters. Deviation: the plugin warning sits above
@@ -148,7 +148,7 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   truth (TTFF, dwell, counts) - computed metrics match within one gaze sample interval; R snippet
   in the docs reading the file and fitting an example model.
 * Size: M. Model: Opus 5.5, high.
-* **Done 2026-11-26** (`docs/testing.md` 1i): `src/neon_rim/aoi.py`, AOI editor + statistics table in
+* **Done 2026-11-26** (`docs/testing.md` 1i): `src/nrim/aoi.py`, AOI editor + statistics table in
   the *Reference view*, `aoi_metrics.csv` / `aoi_fixations.csv` / `aois.json`, AOI outlines on the PNG
   figures and in `report.html` (layer + table), CLI `--aois`, `--aoi-grid`, `--aoi-rule`, `--aoi-margin-px`.
   Acceptance met: on the synthetic recording all metrics of 8 AOIs equal the ground truth exactly
@@ -176,17 +176,17 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   silently applied); **pooled heatmaps** with an explicit weighting choice: equal weight per
   participant (average of per-participant normalised maps) or per observation (sum); per-condition
   heatmaps; one study report (HTML).
-* **Where:** command line (`neon-rim batch STUDY_FOLDER REFERENCES -o OUT --participants participants.csv`)
+* **Where:** command line (`nrim batch STUDY_FOLDER REFERENCES -o OUT --participants participants.csv`)
   - Neon Player opens one recording at a time, so batch work does not fit inside the plugin.
 * **Acceptance:** synthetic study of 6 recordings x 2 conditions with known effects; pooled maps
   verified numerically; interrupted run resumes; one missing/corrupt recording is reported, the
   rest completes.
 * Size: M. Model: Opus 5.5, high. Depends on item 1 for AOI metrics (can start without it).
-* **Done 2026-11-27** (`docs/testing.md` 1j): `src/neon_rim/study.py`, CLI `neon-rim batch` (`--participants`,
+* **Done 2026-11-27** (`docs/testing.md` 1j): `src/nrim/study.py`, CLI `nrim batch` (`--participants`,
   `--level`, `--workers`, `--start-event/--end-event`, `--pooling participant|observation`, exclusion rules
   `--min-worn/--min-localization/--min-mapping/--require-calibration`); outputs and definitions in
   `docs/output_format.md`, section "Study". One decoding/SIFT pass per recording for all references
-  (`pipeline.localize_frames` now takes several references), then `neon-rim map` per reference; `done.json`
+  (`pipeline.localize_frames` now takes several references), then `nrim map` per reference; `done.json`
   marks a finished recording. Acceptance met on a synthetic study of 6 recordings (3 participants x 2
   conditions, native and Cloud, nested folders): built-in condition effect recovered (AOI hit 100 % / 0 %,
   > 99 % of each condition map's mass in its half); pooled maps equal independent computations (both
@@ -219,7 +219,7 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   frames and all 9 found images (or an explicit list of what was lost). Benchmarks run one at a time
   (timings are invalid when several jobs share the CPU).
 * Size: M. Model: Fable 5.2, xhigh.
-* **Done 2026-11-27** (`docs/testing.md` 1k) for `neon-rim screen`: the default is now fast, coarse-to-fine
+* **Done 2026-11-27** (`docs/testing.md` 1k) for `nrim screen`: the default is now fast, coarse-to-fine
   (candidate 1: every 12th frame, then every 3rd frame around frames where an image was found or nearly
   found, >= 8 inliers - the smallest value that fewer than 1 % of the not-found image x frame pairs reach)
   plus matching by one matrix product (candidate 3: the brute-force matches up to rounding, 10x faster
@@ -239,7 +239,7 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   skip-unworn opt-in and this reading of acceptance 7 (2026-11-27). After viewing the p004 report the user asked
   for a table of facts at the top, collapsible sections, a wider overview table and a FAQ of terminal commands:
   done (`docs/testing.md` 1k, *Report layout*). **Deferred:** candidate 5 (plugin button "Screen
-  folder of images"); faster matching for `neon-rim map` / `batch` (`pipeline.localize_frames`
+  folder of images"); faster matching for `nrim map` / `batch` (`pipeline.localize_frames`
   unchanged) - the matrix product would help there too.
 
 ---
@@ -259,7 +259,7 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   undo restores the original exactly; manual test by the user on p004.
 * Size: L. Model: Opus 5.5 high (Fable 5.2 high if the interaction logic gets complicated).
   Benefits from item 1 (corrections change AOI metrics).
-* **Done 2026-11-28** (`docs/testing.md` 1m), user's manual test done 2026-11-29: `src/neon_rim/review.py`,
+* **Done 2026-11-28** (`docs/testing.md` 1m), user's manual test done 2026-11-29: `src/nrim/review.py`,
   plugin button *Review fixations* (a panel docked into Neon Player's window, layout "A" of the design canvas; timeline row *Review*,
   layout "D"; both chosen by the user after the first manual test), `corrections.csv`, columns `corrected` (gaze, fixations, AOI fixations),
   `automatic mapping status` / `automatic fixation x/y [px]`, `review` (frames), `corrected fixations` (AOI metrics), frame
@@ -291,7 +291,7 @@ Size: M (4c alone is M). Model: Sonnet 5.5, high (Opus 5.5 for 4c if Sonnet stru
   tolerance as localized ones (median <= 1 px, no error > 20 px), otherwise the defaults are
   tightened; then a check on a real recording by the user via the validation video.
 * Size: M. Model: Fable 5.2, xhigh.
-* **Done 2026-11-27** (`docs/testing.md` 1l): `src/neon_rim/tracking.py`; `neon-rim map --tracking`, `neon-rim batch
+* **Done 2026-11-27** (`docs/testing.md` 1l): `src/nrim/tracking.py`; `nrim map --tracking`, `nrim batch
   --tracking`, config section `tracking`, plugin setting *Fill gaps* with its "?" text; status `tracked` (never
   `localized`), gaze column `mapped via tracked frame`, fixation column `tracked gaze samples`, tracking columns incl.
   `detection status` in `frame_localizations.csv`; tracked frames amber in `report.html` (timeline, numbers) and in

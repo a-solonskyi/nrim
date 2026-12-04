@@ -1,7 +1,7 @@
 # Output format
 
-All files of one run are written to the output folder (`neon-rim map ... -o OUT`, or
-`<export folder>/reference_image_mapper/` from Neon Player). The recording folder is never
+All files of one run are written to the output folder (`nrim map ... -o OUT`, or
+`<export folder>/nrim/` from Neon Player). The recording folder is never
 written to (the Neon Player plugin caches localizations in Neon Player's own
 `<recording>/.neon_player/cache/ReferenceImageMapperPlugin/`).
 
@@ -53,7 +53,7 @@ the whole analysis window (the time-range filter does not apply to it; checked a
 
 Off by default; method, checks and measured accuracy in `method.md`, section 2b. **An export without tracking is
 byte-identical to one made before tracking existed** (same files, columns and values; checked by
-`tests/test_tracking.py` against neon-rim 0.4.0). With tracking, a frame in a short gap between two localized frames
+`tests/test_tracking.py` against nrim 0.4.0). With tracking, a frame in a short gap between two localized frames
 whose tracked homography passed every check gets the frame status **`tracked`** (never `localized`); a frame of such
 a gap that could not be tracked keeps no homography and gets a **tracking rejection reason** as its status:
 
@@ -84,7 +84,7 @@ tracking (columns marked *with tracking* in the tables below):
   `localization.localization_coverage` still counts localized frames only.
 * `report.html`: tracked frames in amber on the coverage timeline; rows *tracked (gaps filled)* and *via tracked
   frames* in the numbers. `validation.mp4` shows every analysed frame (not every 2nd), tracked ones with an amber
-  outline and the badge *TRACKED from frame N*; `neon-rim frame` shows frames as exported.
+  outline and the badge *TRACKED from frame N*; `nrim frame` shows frames as exported.
 * `data_dictionary.csv` lists the extra columns. Tracked frames are not written to the localization cache: the
   cache keeps every frame's own localization, and tracking is repeated (in seconds) by every export.
 
@@ -102,11 +102,11 @@ f_loc <- dplyr::filter(f, `mapping status` == "mapped", `tracked gaze samples` =
 Development plan 5; method, queue and thresholds in `method.md`, section 6c. **A correction is a human measurement, not
 a guess**: it is marked in every output row it changes, logged, reversible, and the automatic result is never overwritten.
 **An export of a recording without a correction log is byte-identical to one made before review existed**
-(`tests/test_tracking.py`, digests of neon-rim 0.4.0).
+(`tests/test_tracking.py`, digests of nrim 0.4.0).
 
 **The log.** `<image name>.corrections/<recording id>.jsonl` next to the reference image (`cat.jpg` ->
 `cat.corrections/<id>.jsonl`), one JSON object per action, append-only (an undo is a new line). The plugin's *Export*,
-`neon-rim map` and `neon-rim batch` find it automatically; `--no-corrections` (map, batch) gives the automatic result. Each
+`nrim map` and `nrim batch` find it automatically; `--no-corrections` (map, batch) gives the automatic result. Each
 action stores the recording id, the reference image's SHA-256 (decoded pixels, as `summary.json`), the item (frame: scene
 frame index and timestamp; fixation: fixation id and start timestamp), the automatic value it was made on (frame: status,
 inliers, homography; fixation: status and position), the new value, reviewer, time (UTC), reason, note and the settings.
@@ -129,7 +129,7 @@ position, compared after the frame rejections in effect). Otherwise it is **not 
 column `not applied because`, `summary.json` `corrections.not_applied`) and its item is back at the top of the review list as
 *re-check*. AOIs can change freely: corrections are positions, and AOIs are assigned at every export. Changing the speed /
 accuracy level, *Sync*, *Fill gaps* or the export window can change the automatic result and so send items back for re-check.
-`neon-rim batch` processes a recording again when its log changes (localizations from its cache).
+`nrim batch` processes a recording again when its log changes (localizations from its cache).
 
 **What changes in an export with a correction in effect** (a rejection or placement; columns marked *with corrections* in the
 tables below; accepts, undone and not applied actions change no data file):
@@ -146,7 +146,7 @@ tables below; accepts, undone and not applied actions change no data file):
 * Figures: placed fixations with a dashed dark ring in `fixations.png` / `scanpath.png` (legend), counted in the heatmap
   subtitle; `report.html`: dashed violet rings, rejected frames violet on the timeline, rows *rejected in review* and
   *placed by hand*; validation views: violet badge *REJECTED IN REVIEW* with the dashed rejected outline, a dashed violet
-  ring at a placed fixation; `neon-rim frame` shows frames as exported.
+  ring at a placed fixation; `nrim frame` shows frames as exported.
 * `summary.json` `corrections` (also without a correction in effect, whenever the recording has a log): `file`, `events`,
   `in_effect` (per action), `not_applied` (per reason), `reviewers`, `frames_rejected`, `fixations_placed`, `fixations_moved`
   (placed that had been mapped automatically), `fixations_placed_duration_ms`, `gaze_samples_unmapped` (mapped automatically,
@@ -189,7 +189,7 @@ f_hand <- dplyr::filter(f, `mapping method` == "manual")             # placed by
 
 **Defining AOIs.** In Neon Player: *AOI* (draw rectangles and polygons, move and reshape them, name, colour,
 delete, grid, import; see the "?" there). Everything is saved at once to **`<image name>.aois.json` next
-to the reference image** (`cat.jpg` -> `cat.aois.json`); `neon-rim map` and the plugin's *Export* use
+to the reference image** (`cat.jpg` -> `cat.aois.json`); `nrim map` and the plugin's *Export* use
 this file automatically, so all tools use the same AOIs. Command line alternatives: `--aois FILE`, or
 `--aoi-grid 3x3` (rows x columns of equal cells named `r1c1`, `r1c2`, ...).
 The file can also be written by hand or by a script:
@@ -258,10 +258,10 @@ Add participant/condition columns (e.g. by joining a `participants.csv` on `reco
 them into the models (`~ aoi * condition`). With few recordings the mixed model may report a
 singular fit; that is a property of the data, not an error.
 
-## `reference_check.html` (`neon-rim check-references FOLDER`)
+## `reference_check.html` (`nrim check-references FOLDER`)
 
 One self-contained page for a folder of reference images, written before any recording is analysed
-(`src/neon_rim/checker.py`; method and thresholds in `docs/testing.md` 1h). Nothing is written next
+(`src/nrim/checker.py`; method and thresholds in `docs/testing.md` 1h). Nothing is written next
 to the images. Overview table, one row per image:
 
 | column | meaning |
@@ -280,10 +280,10 @@ Below the table one card per image: verdict, advice, the image and its texture m
 features, red = too plain to detect). "Found" in the simulation means localized by the mapper's own
 localizer with every corner within 5 % of the apparent size of the true position.
 
-## Screening (`neon-rim screen RECORDING FOLDER -o OUT`)
+## Screening (`nrim screen RECORDING FOLDER -o OUT`)
 
 Which of many images (a folder) appear in a recording, when, and roughly how much gaze fell on them
-(`src/neon_rim/batch.py`). Every `--step`-th scene frame of the window (default 3) is a *grid frame*,
+(`src/nrim/batch.py`). Every `--step`-th scene frame of the window (default 3) is a *grid frame*,
 analysed at `--scene-scale` (default 0.5). Two modes:
 
 * **fast** (default since v0.5, development plan item 3; measured in `docs/testing.md` 1k):
@@ -309,7 +309,7 @@ found in it, the sample is not mapped.
 
 | file | content |
 |---|---|
-| `report.html` | table of facts (recording, duration, images found, frames analysed, method incl. the mode, screening time), overview table, one card per found image (timeline, best-matching frame, gaze heatmap, `neon-rim map` command), list of images not found, settings with a FAQ of terminal commands (with this run's paths); every section can be collapsed |
+| `report.html` | table of facts (recording, duration, images found, frames analysed, method incl. the mode, screening time), overview table, one card per found image (timeline, best-matching frame, gaze heatmap, `nrim map` command), list of images not found, settings with a FAQ of terminal commands (with this run's paths); every section can be collapsed |
 | `screening_summary.csv` | one row per image (columns below) |
 | `screening_found_frames.csv` | one row per image x grid frame in which it was found: `reference`, `scene frame index`, `timestamp [ns]`, `inliers` |
 | `screening_gaze.csv` | one row per image x gaze sample mapped through a frame in which the image was found: `reference`, `timestamp [ns]`, `gaze position in reference image x/y [px]`, `gaze detected in reference image` (inside the image area) |
@@ -355,10 +355,10 @@ grid frame pairs compared), `rounds` (per pass: grid frames, comparisons, second
 (median), `gaze_sync`, `screening_seconds` (matching, incl. decoding), `total_seconds`, plus
 recording, references, version and warnings.
 
-## Study (`neon-rim batch`)
+## Study (`nrim batch`)
 
 ```bash
-neon-rim batch STUDY_FOLDER REFERENCES -o OUT --participants participants.csv [--level 1-5] [--workers N]
+nrim batch STUDY_FOLDER REFERENCES -o OUT --participants participants.csv [--level 1-5] [--workers N]
                [--start-event NAME --end-event NAME] [--pooling participant|observation]
                [--min-worn PCT] [--min-localization PCT] [--min-mapping PCT] [--require-calibration]
 ```
@@ -377,7 +377,7 @@ neon-rim batch STUDY_FOLDER REFERENCES -o OUT --participants participants.csv [-
 * **Analysis window:** `--start-event` / `--end-event` are looked up in each recording (a recording without
   the event fails with that reason). Without them the whole recording is analysed.
 * **Processing:** one recording at a time; each scene frame is decoded and its SIFT features detected once
-  for all reference images; then every reference is mapped exactly as by `neon-rim map` (same settings:
+  for all reference images; then every reference is mapped exactly as by `nrim map` (same settings:
   `--level` as the plugin's speed/accuracy slider, `--config`, `--workers`).
 * **Resuming:** a recording is finished when `OUT/recordings/<folder>/done.json` exists. Running the same
   command again skips finished recordings; an interrupted recording continues from its localization
@@ -398,7 +398,7 @@ neon-rim batch STUDY_FOLDER REFERENCES -o OUT --participants participants.csv [-
 | `heatmaps/<reference>/heatmap_<weighting>_<group>_density.npy` | the pooled density (float32); unit in `study_summary.json` (`heatmaps.<reference>.<group>.unit`) |
 | `study_summary.json` | settings, counts, per-recording status, pooled-heatmap information (participants, recordings, unit, sigma), warnings |
 | `data_dictionary.csv` | all columns, including the study files |
-| `recordings/<folder>/<reference>/` | all outputs of `neon-rim map` for this recording and reference |
+| `recordings/<folder>/<reference>/` | all outputs of `nrim map` for this recording and reference |
 | `recordings/<folder>/log.txt`, `done.json` | processing log (appended on every attempt; errors with traceback) and the "finished" marker |
 
 **Exclusion rules** (all off by default) flag rows of `data_quality.csv` (`excluded`, `exclusion reasons`): a
@@ -632,8 +632,8 @@ mean(mapped$`gaze detected in reference image`)                            # pro
 
 | key | content |
 |---|---|
-| `software` | versions of neon-rim, Python, OpenCV, NumPy, pandas, pupil-labs-neon-recording, Neon Player |
-| `config` | every setting used (see `neon-rim config`); `localizer_config_hash` identifies the localization settings; the section `tracking` only when tracking was on (an export without it is identical to one made before tracking existed) |
+| `software` | versions of nrim, Python, OpenCV, NumPy, pandas, pupil-labs-neon-recording, Neon Player |
+| `config` | every setting used (see `nrim config`); `localizer_config_hash` identifies the localization settings; the section `tracking` only when tracking was on (an export without it is identical to one made before tracking existed) |
 | `reference_image` | file, SHA-256, size, number of SIFT features |
 | `recording` | path, format (`cloud`/`native`), id, counts, gaze stream used, loader warnings, size and SHA-256 of every input file (video: first 16 MiB) |
 | `camera` | intrinsics and distortion used; `calibration_status` = `present`, `missing_used_typical` or `missing_not_corrected` |

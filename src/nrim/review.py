@@ -32,7 +32,7 @@ from .localization import REJECTED, TRACKED
 from .mapping import (HAS_HOMOGRAPHY, MANUAL, MAPPED, NOT_PROCESSED, OUTSIDE_WINDOW, LocalizationTable, _inside,
                       fixation_sample_indices, map_fixations, map_gaze)
 
-FORMAT = "neon-rim corrections 1"
+FORMAT = "neon-rim corrections 1"  # file tag from before the rename to NRIM; kept so logged corrections stay readable
 ITEM_ACTIONS = {"frame": ("accept", "reject"), "fixation": ("accept", "place", "cannot_place")}
 REASONS = {  # fixed lists (countable; a free-text note can be added to any action)
     "reject": ("outline wrong", "another object or a copy of the reference", "other"),
@@ -83,7 +83,7 @@ def load_log(path: str | Path) -> list[dict]:
         except (json.JSONDecodeError, TypeError):
             ok = False
         if not ok:
-            raise ValueError(f"{path}, line {n}: not a readable neon-rim correction; fix or remove that line (nothing was applied)")
+            raise ValueError(f"{path}, line {n}: not a readable nrim correction; fix or remove that line (nothing was applied)")
         events.append(e)
     return events
 

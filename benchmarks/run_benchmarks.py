@@ -25,14 +25,14 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from neon_rim.camera import CameraModel
-from neon_rim.config import QUALITY_LEVELS, LocalizerConfig, MapperConfig, MappingConfig, TrackingConfig
-from neon_rim.localization import ReferenceModel, apply_homography
-from neon_rim.mapping import map_gaze
-from neon_rim.pipeline import get_localization, mapping_config_for_step, run
-from neon_rim.recording import load_recording
-from neon_rim.synthetic import Scenario, generate_recording
-from neon_rim.tracking import track_gaps
+from nrim.camera import CameraModel
+from nrim.config import QUALITY_LEVELS, LocalizerConfig, MapperConfig, MappingConfig, TrackingConfig
+from nrim.localization import ReferenceModel, apply_homography
+from nrim.mapping import map_gaze
+from nrim.pipeline import get_localization, mapping_config_for_step, run
+from nrim.recording import load_recording
+from nrim.synthetic import Scenario, generate_recording
+from nrim.tracking import track_gaps
 
 # quick head turns (start s, duration s, yaw deg): detection fails briefly in the motion blur (development plan 6)
 TURNS = [(1.0, 0.15, 12.0), (2.2, 0.20, -15.0), (3.4, 0.12, 10.0), (4.6, 0.25, -14.0), (5.8, 0.15, 12.0), (7.0, 0.18, -10.0)]
@@ -72,7 +72,7 @@ def evaluate(name: str, synth: Path, out: Path, info: dict) -> dict:
     vis = ft["gt visible fraction"].to_numpy()
     ref = cv2.imread(str(synth / "reference.png"))
     h, w = ref.shape[:2]
-    from neon_rim.camera import CameraModel
+    from nrim.camera import CameraModel
 
     cam = CameraModel.neon_typical()
     gx, gy = np.meshgrid(np.linspace(0, w - 1, 25), np.linspace(0, h - 1, 25))

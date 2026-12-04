@@ -1,14 +1,17 @@
-# neon-rim - offline reference image mapper for Pupil Labs Neon
+# NRIM 2D - offline gaze mapping onto a reference image for Pupil Labs Neon
+
+*NRIM is Not a Reference Image Mapper*: it is an independent project, not Pupil Cloud's Reference Image
+Mapper enrichment and not made by Pupil Labs.
 
 Maps gaze and fixations from Neon's scene video onto a **reference image** (poster,
 advertisement, package face, shelf label, printed or textured object) - locally, offline, with an
 explicit status for every gaze sample. It works best with flat or flat-like stimuli. Usable as a
 command-line tool / Python library and as a **Neon Player plugin**.
 
-> **Status (v0.9.0, pilot release).** Tested on synthetic Neon-like recordings with exact ground
+> **Status (v0.9.1, pilot release).** Tested on synthetic Neon-like recordings with exact ground
 > truth and, by the user, on real Neon recordings: 2D photos and 2D photos of 3D objects as reference
 > images (e.g. a cat-shaped pillow), native recordings and Pupil Cloud downloads of the same
-> recordings, single recordings in Neon Player and whole studies with `neon-rim batch` (study report
+> recordings, single recordings in Neon Player and whole studies with `nrim batch` (study report
 > included). Further stimulus types will be validated in later versions. **Platform:** macOS
 > (packaged Neon Player 6.1.1); Windows is untested so far. Follow
 > [`docs/validation_guide.md`](docs/validation_guide.md) before using it for a new type of stimulus.
@@ -70,7 +73,7 @@ with Neon Player's own gaze and fixation layers, and the timeline row "Reference
 Python 3.10-3.13. Tested on macOS; Windows and Linux are untested with real recordings.
 
 ```bash
-git clone https://github.com/a-solonskyi/neon-rim.git && cd neon-rim
+git clone https://github.com/a-solonskyi/nrim.git && cd nrim
 python -m venv .venv && source .venv/bin/activate        # Windows (untested): .venv\Scripts\activate
 pip install -e ".[opencv,native,video]"
 ```
@@ -81,15 +84,22 @@ video via PyAV), `test`. After installation no network access is needed.
 
 ### Neon Player plugin
 
-```bash
-python tools/install_plugin.py            # -> ~/Pupil Labs/Neon Player/plugins/reference_image_mapper
-```
+The plugin needs neither the Python installation above nor extra packages: it uses the NumPy, pandas
+and OpenCV that ship with Neon Player.
 
-or unpack the release zip (`reference_image_mapper_plugin.zip`, built with
-`python tools/install_plugin.py --zip reference_image_mapper_plugin.zip`) into
-`~/Pupil Labs/Neon Player/plugins/`.
+1. Download `nrim_plugin.zip` from the [latest release](https://github.com/a-solonskyi/nrim/releases/latest).
+2. Unpack it into Neon Player's `plugins` folder: `~/Pupil Labs/Neon Player/plugins/` on macOS
+   (Windows, untested: `C:\Users\<you>\Pupil Labs\Neon Player\plugins\`). You get the folder
+   `plugins/nrim_plugin`.
+3. Upgrading from v0.9.0 (named *Reference Image Mapper 2D*): delete the old folder
+   `plugins/reference_image_mapper`, otherwise Neon Player loads two copies. The plugin's settings in
+   each recording are kept; as after every update, the reference image is searched for again.
+4. Restart Neon Player.
 
-Restart Neon Player, enable **Reference Image Mapper 2D** under *Plugins*, choose the
+From a clone of this repository, `python tools/install_plugin.py` does steps 2-3 (it removes the
+old folder itself), and `python tools/install_plugin.py --zip nrim_plugin.zip` builds the release zip.
+
+In Neon Player, enable **NRIM 2D** under *Plugins*, choose the
 reference image (the file dialog shows image files only) and what to **Analyse** (*Export window* =
 between the trim marks of the timeline, *Between two events* = from the first *start event* to the
 next *end event* - the two event fields appear only for this choice - or *Whole recording*),
@@ -105,10 +115,9 @@ setting (and under the buttons) explains it in a pop-up (its x, Esc or a click e
 explanations with links to the docs (same texts: [`docs/plugin_help.md`](docs/plugin_help.md)).
 **Heatmap colours**, *Smoothing*, *Opacity* and *Background* set how the exported heatmaps look
 (9 colour-blind-safe palettes, see [`docs/images/heatmap_palettes.png`](docs/images/heatmap_palettes.png);
-only the colours change, never the density values; CLI: `--heatmap-palette`, `--heatmap-sigma-px`). The
-plugin needs no additional packages (it uses NumPy, pandas and OpenCV shipped with Neon Player).
+only the colours change, never the density values; CLI: `--heatmap-palette`, `--heatmap-sigma-px`).
 When a reference image is selected it is checked in the background (a few seconds; same check as
-`neon-rim check-references`): if it is *risky* or *unlikely* to be found, a warning with advice
+`nrim check-references`): if it is *risky* or *unlikely* to be found, a warning with advice
 appears above the buttons (with its own **?**).
 
 ## Usage
@@ -117,34 +126,34 @@ Every command with a short explanation: [`docs/commands.md`](docs/commands.md).
 
 ```bash
 # Pupil Cloud "Timeseries Data + Scene Video" folder, or a native recording folder
-neon-rim map path/to/recording reference.png -o results/P01
+nrim map path/to/recording reference.png -o results/P01
 
 # restrict to the stimulus period marked by events
-neon-rim map path/to/recording reference.png -o results/P01 --start-event stim.on --end-event stim.off
+nrim map path/to/recording reference.png -o results/P01 --start-event stim.on --end-event stim.off
 
 # search one recording for MANY reference images at once -> results/screening/report.html
 # (half resolution; coarse-to-fine: every 12th frame, then every 3rd frame around detections;
 #  approximate, for finding where images appear; --exhaustive compares every 3rd frame with every image)
-neon-rim screen path/to/recording "path/to/reference image folder" -o results/screening
+nrim screen path/to/recording "path/to/reference image folder" -o results/screening
 
 # a whole study: every recording below a folder x every reference image -> results/study/report.html
 # (resumable; combined CSVs with participant/condition, data-quality table, pooled heatmaps)
-neon-rim batch "path/to/study folder" "path/to/reference image folder" -o results/study --participants participants.csv
+nrim batch "path/to/study folder" "path/to/reference image folder" -o results/study --participants participants.csv
 
 # BEFORE a long run: can each reference image be found? traffic light + advice -> reference_check.html
-neon-rim check-references "path/to/reference image folder" -o reference_check.html
+nrim check-references "path/to/reference image folder" -o reference_check.html
 
 # re-render validation views for chosen frames of a finished run
-neon-rim frame results/P01 --frames 120 450 --time-s 12.5
+nrim frame results/P01 --frames 120 450 --time-s 12.5
 
-neon-rim config > settings.json      # all thresholds; edit and pass with --config settings.json
-neon-rim synth demo --occluder --look-away --formats cloud native   # synthetic test recording
+nrim config > settings.json      # all thresholds; edit and pass with --config settings.json
+nrim synth demo --occluder --look-away --formats cloud native   # synthetic test recording
 ```
 
 Python:
 
 ```python
-from neon_rim.pipeline import run
+from nrim.pipeline import run
 res = run("path/to/recording", "reference.png", "results/P01")
 res.gaze.head(); res.summary["gaze"]["mapping_coverage"]
 ```
@@ -169,7 +178,7 @@ a PNG/JPEG reference image. Outputs: [`docs/output_format.md`](docs/output_forma
 ## Repository layout
 
 ```
-src/neon_rim/           processing engine (camera, localization, mapping, recording I/O, viz, pipeline, CLI)
+src/nrim/               processing engine (camera, localization, mapping, recording I/O, viz, pipeline, CLI)
 neon_player_plugin/     Neon Player plugin (thin adapter)
 tools/install_plugin.py installs the plugin with a copy of the engine
 tests/                  pytest suite (synthetic data generated on the fly)

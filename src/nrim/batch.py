@@ -2,16 +2,16 @@
 
 Purpose: find out *which* of many reference images (e.g. 40 packshots, posters, shelf
 labels) appear in a recording, *when*, and roughly how much gaze lands on them - before
-running the full, analysis-grade mapping (`neon-rim map`) on the ones that matter.
+running the full, analysis-grade mapping (`nrim map`) on the ones that matter.
 
-Speed-ups compared with running `neon-rim map` once per image (all configurable):
+Speed-ups compared with running `nrim map` once per image (all configurable):
 * each analysed scene frame is processed once (SIFT detection) and compared with all
   reference images;
 * only every ``step``-th frame is analysed (default 3, i.e. ~8-10 frames per second): the *grid*;
 * frames are analysed at ``scene_scale`` (default 0.5) resolution;
 * since v0.5 (development plan item 3, measurements in docs/testing.md 1k): coarse-to-fine in time,
   matching by matrix product, optional skipping of unworn frames (see :func:`screen`).
-  ``EXHAUSTIVE`` (``neon-rim screen --exhaustive``) turns them off: every grid frame is compared
+  ``EXHAUSTIVE`` (``nrim screen --exhaustive``) turns them off: every grid frame is compared
   with every image, with the results of v0.4.
 
 Consequences (stated in the report): gaze is mapped through the *nearest grid* frame
@@ -154,7 +154,7 @@ def screen(
     * ``skip_unworn`` (opt-in, changes the results): skip grid frames whose gaze samples are all "not worn";
       reported as skipped.
 
-    ``full_min_frames``: if set, run the full mapping (`neon-rim map` equivalent) for every
+    ``full_min_frames``: if set, run the full mapping (`nrim map` equivalent) for every
     reference found in at least this many analysed frames, restricted to the time span in
     which it was found (+- 2 s), into ``out_dir/full/<name>/``.
     """
@@ -378,7 +378,7 @@ def screen(
     pd.DataFrame(gaze_rows, columns=["reference", TS, "gaze position in reference image x [px]",
                                      "gaze position in reference image y [px]", "gaze detected in reference image"]).to_csv(out_dir / "screening_gaze.csv", index=False)
     meta = {
-        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "neon_rim": __version__,
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "nrim": __version__,
         "recording": str(rec.path), "recording_id": rec.recording_id, "format": rec.format,
         "camera_calibration": rec.camera.source, "references": str(reference_dir), "n_references": len(refs),
         "step": step, "scene_scale": scene_scale, "max_ref_features": max_ref_features,
@@ -460,7 +460,7 @@ def _html(rec, refs, summary, meta, best_imgs, full_links, dur_s, win_s, out_dir
               "Check each detection in the example frame (green outline must lie on the object).",
               "Images of 3D objects (bottles, shelves) or with repeated identical elements are usually <i>not</i> detected - "
               "'not found' means 'not detectable', not 'not looked at'.",
-              "For final data run <code>neon-rim map</code> on the found images (commands below each card)."]
+              "For final data run <code>nrim map</code> on the found images (commands below each card)."]
     if meta["coarse_step"]:
         points.append(f"<b>Coarse-to-fine:</b> every {_ordinal(meta['coarse_step'])} frame was compared with every image, and every "
                       f"{_ordinal(meta['step'])} frame only near frames where an image was found or nearly found (&ge; "
@@ -506,7 +506,7 @@ def _html(rec, refs, summary, meta, best_imgs, full_links, dur_s, win_s, out_dir
             s_ns = t_first + int((ks[0][0] - 2) * 1e9)
             e_ns = t_first + int((ks[-1][1] + 2) * 1e9)
             cmd_win = f" --start-ns {s_ns} --end-ns {e_ns}"
-        cmd = f'neon-rim map "{rec.path}" "{r.path}" -o "results/{r.name}"{cmd_win}'
+        cmd = f'nrim map "{rec.path}" "{r.path}" -o "results/{r.name}"{cmd_win}'
         link = f" &middot; <a href='{e(full_links[r.name])}'>full results</a>" if r.name in full_links else ""
         cards.append(
             f"<div class='card'><h3>{e(r.name)} <span class='chip'>{row[pct]} % of {'grid ' if fast else ''}frames</span></h3>"
@@ -538,22 +538,22 @@ def _html(rec, refs, summary, meta, best_imgs, full_links, dur_s, win_s, out_dir
     matching = "matrix product" if meta["matching"] == "blas" else "brute force"
     mode = "exhaustive" if not fast else (f"fast (coarse step {meta['coarse_step'] or 'off'}{near}, matching by {matching}, "
                                           f"skip unworn {'on' if meta['skip_unworn'] else 'off'})")
-    check_cmd = f'neon-rim check-references "{meta["references"]}" -o reference_check.html'
+    check_cmd = f'nrim check-references "{meta["references"]}" -o reference_check.html'
     missed = f"Images of 3D objects or with repeated identical elements are hard to detect in any mode; test them with:<code class='cmd'>{e(check_cmd)}</code>"
     if meta["coarse_step"]:
         same = "".join(f" --{k} {v}" for k, v, default in (("step", meta["step"], 3), ("scene-scale", meta["scene_scale"], 0.5)) if v != default)
         if meta["window_ns"]:
             same += f" --start-ns {meta['window_ns'][0]} --end-ns {meta['window_ns'][1]}"
-        exhaustive_cmd = f'neon-rim screen "{meta["recording"]}" "{meta["references"]}" -o "{out_dir}_exhaustive"{same} --exhaustive'
+        exhaustive_cmd = f'nrim screen "{meta["recording"]}" "{meta["references"]}" -o "{out_dir}_exhaustive"{same} --exhaustive'
         missed = (f"Yes, if it was in view for less than {short_s:.1f} s. To compare every grid frame with every image (same frames "
                   f"and window as here, slower):<code class='cmd'>{e(exhaustive_cmd)}</code>" + missed)
     faq = [("How do I run these commands?",
-            "In Terminal (Windows: Command Prompt) where <code>neon-rim</code> is available, e.g. after "
-            "<code>source .venv/bin/activate</code> in the neon-rim folder (Windows: <code>.venv\\Scripts\\activate</code>). Paths are "
+            "In Terminal (Windows: Command Prompt) where <code>nrim</code> is available, e.g. after "
+            "<code>source .venv/bin/activate</code> in the nrim folder (Windows: <code>.venv\\Scripts\\activate</code>). Paths are "
             "as given for this screening: if they are relative, run the commands from the same folder. "
-            "<code>neon-rim screen --help</code> lists every option."),
+            "<code>nrim screen --help</code> lists every option."),
            ("How do I get exact gaze data for a found image?",
-            "Run the <code>neon-rim map</code> command under its card: every frame at full resolution, with CSVs and an interactive "
+            "Run the <code>nrim map</code> command under its card: every frame at full resolution, with CSVs and an interactive "
             "<code>report.html</code> for that image. To map all found images in one go, add <code>--full N</code> to the screening "
             "command: it maps every image found in at least N analysed frames."),
            ("Could the screening have missed an image?", missed),
@@ -566,10 +566,10 @@ def _html(rec, refs, summary, meta, best_imgs, full_links, dur_s, win_s, out_dir
             "<code>--workers N</code> analyses N frames in parallel (default: the number of cores, at most 8). A larger "
             "<code>--step</code> (default 3) or <code>--coarse-step</code> (default 12) is faster but can miss short glances."),
            ("Where are the numbers?",
-            "In the CSV files next to this report (Excel, R, Python); every column is explained in neon-rim's "
+            "In the CSV files next to this report (Excel, R, Python); every column is explained in nrim's "
             "<code>docs/output_format.md</code>.")]
     footer = section("Settings", (
-        f"<p class='stats'>neon-rim {e(meta['neon_rim'])}; mode: {mode}; camera calibration: {e(str(meta['camera_calibration']))}; "
+        f"<p class='stats'>nrim {e(meta['nrim'])}; mode: {mode}; camera calibration: {e(str(meta['camera_calibration']))}; "
         f"gaze sync: {e(meta['gaze_sync'])}; created {e(meta['created_utc'])}. Files next to this report: "
         f"<code>screening_summary.csv</code>, <code>screening_found_frames.csv</code>, <code>screening_gaze.csv</code>, "
         f"<code>screening_meta.json</code>.</p><h3>Commands you can run (FAQ)</h3><dl class='faq'>"

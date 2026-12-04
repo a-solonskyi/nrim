@@ -1,4 +1,4 @@
-"""Batch processing of a whole study (development plan item 2, ``neon-rim batch``).
+"""Batch processing of a whole study (development plan item 2, ``nrim batch``).
 
 Acceptance: a synthetic study of 6 recordings x 2 conditions with a known effect (condition 'left': every
 fixation on the poster lands in its left part, 'right': in its right part), 3 participants each recorded in
@@ -20,14 +20,14 @@ import pandas as pd
 import pytest
 from conftest import tree_digest
 
-from neon_rim.aoi import aoi_path, grid_aois, save_aois
-from neon_rim.cli import main
-from neon_rim.config import HeatmapConfig, MapperConfig
-from neon_rim.mapping import NOT_PROCESSED
-from neon_rim.schema import data_dictionary
-from neon_rim.study import QualityRules, _recording_density, find_recordings, load_participants, pool_maps, run_study
-from neon_rim.synthetic import Scenario, generate_recording, make_reference_image
-from neon_rim.viz import compute_density
+from nrim.aoi import aoi_path, grid_aois, save_aois
+from nrim.cli import main
+from nrim.config import HeatmapConfig, MapperConfig
+from nrim.mapping import NOT_PROCESSED
+from nrim.schema import data_dictionary
+from nrim.study import QualityRules, _recording_density, find_recordings, load_participants, pool_maps, run_study
+from nrim.synthetic import Scenario, generate_recording, make_reference_image
+from nrim.viz import compute_density
 
 LEFT, RIGHT = (0.04, 0.04, 0.40, 0.96), (0.60, 0.04, 0.96, 0.96)  # target regions [fractions]; 0.40..0.60: 240 px = 6 sigma gap
 DESIGN = [  # folder, participant, condition, format, seed
@@ -112,7 +112,7 @@ def test_interrupted_run_resumes(study_run):
     for name, data in first["done"].items():  # finished work untouched
         assert (study_run["out"] / "recordings" / name / "done.json").read_bytes() == data
     log = (study_run["out"] / "recordings" / "site_a__P2_left" / "log.txt").read_text()
-    assert "INTERRUPTED" in log and log.count("=== neon-rim") == 2 and "done in" in log
+    assert "INTERRUPTED" in log and log.count("=== nrim") == 2 and "done in" in log
 
 
 def test_corrupt_and_missing_recordings_reported(study_run):

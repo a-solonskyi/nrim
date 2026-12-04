@@ -1,6 +1,6 @@
 """Filling short gaps of the localization by optical-flow tracking (development plan item 6; off by default).
 
-Frames are localized independently (``neon_rim.localization``); during fast head movement some of them fail,
+Frames are localized independently (``nrim.localization``); during fast head movement some of them fail,
 mostly because of motion blur. A *gap* is a run of frames that are not localized with a localized frame on
 both sides. For a gap of at most ``max_gap_frames`` frames, points of the reference in both localized frames
 (corners found on the reference, with their reference positions from the frame's homography) are tracked into

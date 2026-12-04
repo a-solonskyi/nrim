@@ -9,15 +9,15 @@ import numpy as np
 import pytest
 
 from conftest import warp_into_scene
-from neon_rim.config import LocalizerConfig
-from neon_rim.localization import (
+from nrim.config import LocalizerConfig
+from nrim.localization import (
     LOCALIZED,
     FrameLocalizer,
     ReferenceModel,
     apply_homography,
     sift_keypoint_offset,
 )
-from neon_rim.synthetic import make_reference_image
+from nrim.synthetic import make_reference_image
 
 
 def H_sim(s, ang, tx, ty):
@@ -142,7 +142,7 @@ def test_similarity_undefined_on_untextured_reference_cells(localizer):
 
 @pytest.mark.parametrize("case", ["frontal", "small_distant", "background_only"])
 def test_blas_matching_equals_brute_force(poster, backdrop, pinhole_camera, case):
-    """The matrix-product matcher of `neon-rim screen` finds exactly OpenCV's brute-force pairs, so the result is identical."""
+    """The matrix-product matcher of `nrim screen` finds exactly OpenCV's brute-force pairs, so the result is identical."""
     ref = ReferenceModel(poster)
     bf, blas = FrameLocalizer(ref, pinhole_camera), FrameLocalizer(ref, pinhole_camera, blas=True)
     H = {name: h for name, h, _ in KNOWN}.get(case)

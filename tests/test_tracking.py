@@ -1,4 +1,4 @@
-"""Filling gaps by optical-flow tracking (development plan 6): checks, outputs, and "off" = neon-rim 0.4.0.
+"""Filling gaps by optical-flow tracking (development plan 6): checks, outputs, and "off" = nrim 0.4.0.
 
 Gaps are made on purpose in the e2e recording: frames 45-48 (reference in full view; no look-away, no occluder)
 are marked as failed in a copy of its localization cache, so the tracked homographies can be compared with the
@@ -18,17 +18,17 @@ import pandas as pd
 import pytest
 
 from conftest import output_digest
-from neon_rim.camera import CameraModel
-from neon_rim.cli import main
-from neon_rim.config import MapperConfig, MappingConfig, TrackingConfig
-from neon_rim.localization import LOCALIZED, TRACKED, FrameLocalizer, ReferenceModel, apply_homography
-from neon_rim.mapping import LocalizationTable, map_gaze
-from neon_rim.pipeline import run
-from neon_rim.recording import load_recording
-from neon_rim.report import TRACKING_PAGE
-from neon_rim.schema import data_dictionary
-from neon_rim.synthetic import Scenario, generate_recording
-from neon_rim.tracking import TRACKING_REJECTION_REASONS, find_gaps, track_gaps
+from nrim.camera import CameraModel
+from nrim.cli import main
+from nrim.config import MapperConfig, MappingConfig, TrackingConfig
+from nrim.localization import LOCALIZED, TRACKED, FrameLocalizer, ReferenceModel, apply_homography
+from nrim.mapping import LocalizationTable, map_gaze
+from nrim.pipeline import run
+from nrim.recording import load_recording
+from nrim.report import TRACKING_PAGE
+from nrim.schema import data_dictionary
+from nrim.synthetic import Scenario, generate_recording
+from nrim.tracking import TRACKING_REJECTION_REASONS, find_gaps, track_gaps
 
 GOLDEN = Path(__file__).parent / "data" / "tracking_off_v040" / f"opencv-{'.'.join(cv2.__version__.split('.')[:2])}.json"
 GAP = (45, 48)
@@ -82,15 +82,15 @@ def tracked_run(e2e_recording, gap_cache, tmp_path_factory):
 
 
 def test_outputs_without_tracking_equal_v040(e2e_recording, e2e_run, tmp_path):
-    """Acceptance 3: tracking off (the default) -> every file of an export is byte-identical to neon-rim 0.4.0 before
+    """Acceptance 3: tracking off (the default) -> every file of an export is byte-identical to nrim 0.4.0 before
     tracking existed (commit 6c0cc32); summary.json and report.html apart from creation time, run times and absolute
     paths. Digests per OpenCV version in tests/data/tracking_off_v040 (synthetic video, SIFT and encoders differ)."""
     if not GOLDEN.exists():
-        pytest.skip(f"no neon-rim 0.4.0 digests stored for OpenCV {cv2.__version__}")
+        pytest.skip(f"no nrim 0.4.0 digests stored for OpenCV {cv2.__version__}")
     gold = json.loads(GOLDEN.read_text())
     if gold["versions"] != versions():
         pytest.skip(f"digests made with {gold['versions']}; this environment has {versions()}")
-    from neon_rim.aoi import grid_aois
+    from nrim.aoi import grid_aois
 
     root = e2e_recording.reference_path.parent
     assert output_digest(e2e_run.out_dir, root, e2e_run.out_dir) == gold["runs"]["default"]
@@ -103,7 +103,7 @@ def test_outputs_without_tracking_equal_v040(e2e_recording, e2e_run, tmp_path):
 def test_config_off_by_default():
     assert not MapperConfig().tracking.enabled
     assert "tracking" not in MapperConfig().to_dict()  # summaries without tracking stay as before
-    assert MapperConfig().to_dict(all_sections=True)["tracking"]["max_gap_frames"] == 10  # 'neon-rim config' shows it
+    assert MapperConfig().to_dict(all_sections=True)["tracking"]["max_gap_frames"] == 10  # 'nrim config' shows it
     assert TRK.to_dict()["tracking"]["enabled"] and MapperConfig.from_dict(TRK.to_dict()) == TRK
     with pytest.raises(ValueError):
         TrackingConfig(max_gap_frames=0)
@@ -267,8 +267,8 @@ def test_negative_control_has_no_tracked_frames(tmp_path):
 
 
 def test_batch_tracking_flag(monkeypatch, tmp_path):
-    """`neon-rim batch --tracking` hands the tracking setting to the study (which maps every recording with it)."""
-    import neon_rim.study as study
+    """`nrim batch --tracking` hands the tracking setting to the study (which maps every recording with it)."""
+    import nrim.study as study
 
     seen = {}
 

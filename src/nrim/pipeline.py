@@ -91,7 +91,7 @@ def localize_frames(
 
     Lists of localizers and tables (same localizer settings, one table per reference image)
     localize several references in one pass: each frame is decoded and its SIFT features are
-    detected once (as in ``neon-rim screen``); a frame already in a table is not redone for it.
+    detected once (as in ``nrim screen``); a frame already in a table is not redone for it.
     """
     locs = localizer if isinstance(localizer, list) else [localizer]
     tables = table if isinstance(table, list) else [table]
@@ -156,7 +156,7 @@ def _cache_key(reference: ReferenceModel, localizer_cfg, recording: Recording) -
     frames_hash = hashlib.sha256(recording.frame_timestamps_ns.tobytes()).hexdigest()[:16]
     return {
         "reference_sha256": reference.sha256, "localizer_config_hash": config_hash(localizer_cfg),
-        "camera_hash": cam_hash, "frame_timestamps_hash": frames_hash, "neon_rim_version": __version__,
+        "camera_hash": cam_hash, "frame_timestamps_hash": frames_hash, "nrim_version": __version__,
         "opencv_version": cv2.__version__,
     }
 
@@ -241,7 +241,7 @@ def _counts(values) -> dict:
 
 
 def _versions() -> dict:
-    v = {"neon_rim": __version__, "python": sys.version.split()[0], "platform": platform.platform(),
+    v = {"nrim": __version__, "python": sys.version.split()[0], "platform": platform.platform(),
          "opencv": cv2.__version__, "numpy": np.__version__, "pandas": pd.__version__}
     try:
         import importlib.metadata as md  # noqa: PLC0415
@@ -489,7 +489,7 @@ def run(
     ``aois='auto'`` uses the reference image's AOI file (``<image name>.aois.json``) if it exists;
     or give an AOI file, a list of AOIs (e.g. ``aoi.grid_aois``), or ``None`` for no AOI statistics.
     ``corrections='auto'`` applies the reviewer's log ``<image name>.corrections/<recording id>.jsonl`` if it exists
-    (``neon_rim.review``); or give a log file, or ``None`` for the automatic result.
+    (``nrim.review``); or give a log file, or ``None`` for the automatic result.
     """
     t_start = time.perf_counter()
     cfg = cfg or MapperConfig()

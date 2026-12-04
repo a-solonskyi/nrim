@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from neon_rim.camera import CameraModel
+from nrim.camera import CameraModel
 
 
 @pytest.fixture(scope="module")

@@ -1,7 +1,7 @@
 """Review and correction (development plan 5): log, applying, queue, outputs, CLI and batch.
 
 The plugin's Review mode (Qt) is tested in tests/test_plugin.py; everything it does goes through
-neon_rim.review.ReviewSession, tested here.
+nrim.review.ReviewSession, tested here.
 """
 
 from __future__ import annotations
@@ -15,16 +15,16 @@ import pandas as pd
 import pytest
 
 from conftest import output_digest, tree_digest
-from neon_rim.aoi import grid_aois
-from neon_rim.cli import main
-from neon_rim.config import MapperConfig
-from neon_rim.localization import LOCALIZED, REJECTED, FrameLocalizer, ReferenceModel
-from neon_rim.mapping import MAPPED, LocalizationTable
-from neon_rim.pipeline import frame_range_for_window, map_recording, run
-from neon_rim.recording import load_recording
-from neon_rim.review import (REASONS, ReviewSession, append_event, apply_corrections, corrections_path, effective, load_log,
+from nrim.aoi import grid_aois
+from nrim.cli import main
+from nrim.config import MapperConfig
+from nrim.localization import LOCALIZED, REJECTED, FrameLocalizer, ReferenceModel
+from nrim.mapping import MAPPED, LocalizationTable
+from nrim.pipeline import frame_range_for_window, map_recording, run
+from nrim.recording import load_recording
+from nrim.review import (REASONS, ReviewSession, append_event, apply_corrections, corrections_path, effective, load_log,
                              make_event, review_queue)
-from neon_rim.schema import data_dictionary
+from nrim.schema import data_dictionary
 
 GRID = grid_aois(1200, 1600, 2, 3)
 VIOLET_BGR = (209, 79, 143)  # "#8f4fd1"
@@ -169,7 +169,7 @@ def test_reject_frame_unmaps_exactly_its_samples(e2e_recording, e2e_run, gap, tm
     assert r.summary["corrections"]["frames_rejected"] == 1 and r.summary["corrections"]["gaze_samples_unmapped"] == near.sum()
     assert r.summary["localization"]["frames_localized"] == e2e_run.summary["localization"]["frames_localized"] - 1
     assert LocalizationTable.load(e2e_run.out_dir / ".cache").status[k] == LOCALIZED  # the cache keeps the automatic result
-    # neon-rim frame shows the frame as exported: violet badge and dashed outline
+    # nrim frame shows the frame as exported: violet badge and dashed outline
     assert main(["frame", str(tmp_path / "out"), "--frames", str(k), "-o", str(tmp_path / "png")]) == 0
     img = cv2.imread(str(tmp_path / "png" / f"validation_frame_{k:06d}.png"))
     assert (np.abs(img.astype(int) - VIOLET_BGR).sum(axis=2) < 30).sum() > 100
@@ -194,7 +194,7 @@ def test_move_fixation_rejects_its_samples(e2e_recording, e2e_run, tmp_path):
     assert r.gaze["corrected"].sum() == mine.sum() and r.summary["corrections"]["fixations_moved"] == 1
     assert r.summary["gaze"]["mapped"] == e2e_run.summary["gaze"]["mapped"] - mine.sum()
     val = r.summary["outputs"]["validation"]["validation_video"]
-    assert val["frames"] > 0  # the video renders frames with the placed fixation (marker tested via neon-rim frame below)
+    assert val["frames"] > 0  # the video renders frames with the placed fixation (marker tested via nrim frame below)
     k = int(e2e_run.gaze.loc[mine, "scene frame index"].iloc[0])
     assert main(["frame", str(tmp_path / "out"), "--frames", str(k), "-o", str(tmp_path / "png")]) == 0
     img = cv2.imread(str(tmp_path / "png" / f"validation_frame_{k:06d}.png"))
@@ -303,7 +303,7 @@ def test_session_accept_frames_and_cannot_place(e2e_recording, gap, tmp_path):
 
 # ------------------------------------------------------------------- CLI, batch
 def test_map_and_batch_use_the_same_corrections(e2e_recording, e2e_run, gap, tmp_path, capsys):
-    """The log next to the reference image is found by `neon-rim map` and `neon-rim batch` (same outputs);
+    """The log next to the reference image is found by `nrim map` and `nrim batch` (same outputs);
     --no-corrections gives the automatic result; batch re-runs a recording only when its log changes."""
     ref = tmp_path / "refs" / "poster.png"
     ref.parent.mkdir()

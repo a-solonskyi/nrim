@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "neon-rim"
-version = "0.9.0"
-description = "Offline reference image mapper for Pupil Labs Neon recordings (planar targets, feature matching + homography)."
+name = "nrim"
+version = "0.9.1"
+description = "NRIM 2D: offline mapping of Pupil Labs Neon gaze onto a reference image (flat-like targets, feature matching + homography)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -16,7 +16,7 @@ dependencies = [
     # provides the required cv2 module (SIFT and USAC/MAGSAC). It is intentionally not
     # pinned here to a specific distribution so that an existing installation (for
     # example the one bundled with Neon Player) is reused. Install one explicitly,
-    # e.g. `pip install "neon-rim[opencv]"`.
+    # e.g. `pip install "nrim[opencv]"`.
 ]
 
 [project.optional-dependencies]
@@ -29,10 +29,10 @@ test = ["pytest>=8"]
 bench = ["tabulate>=0.9"]
 
 [project.scripts]
-neon-rim = "neon_rim.cli:main"
+nrim = "nrim.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/neon_rim"]
+packages = ["src/nrim"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

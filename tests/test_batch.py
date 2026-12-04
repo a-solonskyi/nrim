@@ -1,4 +1,4 @@
-"""Screening many reference images at once (neon-rim screen): exhaustive and fast (coarse-to-fine) modes."""
+"""Screening many reference images at once (nrim screen): exhaustive and fast (coarse-to-fine) modes."""
 
 import json
 import re
@@ -11,11 +11,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from neon_rim.batch import EXHAUSTIVE, _coarse_to_fine, screen
-from neon_rim.cli import main
-from neon_rim.synthetic import make_reference_image
+from nrim.batch import EXHAUSTIVE, _coarse_to_fine, screen
+from nrim.cli import main
+from nrim.synthetic import make_reference_image
 
-# CSVs written by neon-rim 0.4.0 (commit f24c70f, before the speed-ups) for the refs4 folder, `screen(native_dir, refs4, out)`,
+# CSVs written by nrim 0.4.0 (commit f24c70f, before the speed-ups) for the refs4 folder, `screen(native_dir, refs4, out)`,
 # one set per OpenCV version (the synthetic video and the SIFT results differ between versions)
 GOLDEN = Path(__file__).parent / "data" / "screen_v040" / f"opencv-{'.'.join(cv2.__version__.split('.')[:2])}"
 CSVS = ("screening_summary.csv", "screening_found_frames.csv", "screening_gaze.csv")
@@ -110,9 +110,9 @@ def test_report_settings_explain_terminal_commands(fast_out, exhaustive_out):
     out, meta = fast_out
     settings = visible_text((out / "report.html").read_text().split("<h2>Settings</h2>")[-1])
     rec, refs = meta["recording"], meta["references"]
-    assert f'neon-rim screen "{rec}" "{refs}" -o "{out}_exhaustive" --exhaustive' in settings
-    for text in ("Terminal", "neon-rim screen --help", "neon-rim map", "--full", "--skip-unworn", "--start-event", "--start-ns",
-                 "--workers", "neon-rim check-references", "screening_summary.csv"):
+    assert f'nrim screen "{rec}" "{refs}" -o "{out}_exhaustive" --exhaustive' in settings
+    for text in ("Terminal", "nrim screen --help", "nrim map", "--full", "--skip-unworn", "--start-event", "--start-ns",
+                 "--workers", "nrim check-references", "screening_summary.csv"):
         assert text in settings, text
     assert "--exhaustive" not in visible_text((exhaustive_out / "report.html").read_text().split("<h2>Settings</h2>")[-1])
 
@@ -127,9 +127,9 @@ def test_report_suggests_the_exhaustive_run_on_the_same_frames(e2e_recording, re
 
 
 def test_exhaustive_output_equals_v040(exhaustive_out, refs4):
-    """`--exhaustive` (every speed-up off) writes exactly the CSVs of neon-rim 0.4.0."""
+    """`--exhaustive` (every speed-up off) writes exactly the CSVs of nrim 0.4.0."""
     if not GOLDEN.exists():
-        pytest.skip(f"no neon-rim 0.4.0 output stored for OpenCV {cv2.__version__}")
+        pytest.skip(f"no nrim 0.4.0 output stored for OpenCV {cv2.__version__}")
     for name in CSVS:  # the note of the unreadable image contains its path: stored as REFS/broken.jpg
         assert (exhaustive_out / name).read_bytes().replace(str(refs4).encode(), b"REFS") == (GOLDEN / name).read_bytes(), name
     meta = json.loads((exhaustive_out / "screening_meta.json").read_text())

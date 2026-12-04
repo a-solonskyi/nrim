@@ -4,8 +4,8 @@ import json
 import subprocess
 import sys
 
-from neon_rim.cli import main
-from neon_rim.config import MapperConfig
+from nrim.cli import main
+from nrim.config import MapperConfig
 
 
 def test_config_command_roundtrip(capsys):
@@ -29,6 +29,6 @@ def test_map_and_frame_commands(e2e_recording, tmp_path, capsys):
 
 
 def test_map_errors_return_code_2(e2e_recording, tmp_path):
-    r = subprocess.run([sys.executable, "-m", "neon_rim", "map", str(tmp_path), str(e2e_recording.reference_path), "-o", str(tmp_path / "o")],
+    r = subprocess.run([sys.executable, "-m", "nrim", "map", str(tmp_path), str(e2e_recording.reference_path), "-o", str(tmp_path / "o")],
                        capture_output=True, text=True)
     assert r.returncode == 2 and "error:" in r.stderr

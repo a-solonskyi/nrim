@@ -21,7 +21,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 pytest.importorskip("pupil_labs.neon_player", reason="Neon Player not installed")
 pytestmark = pytest.mark.neon_player
-from neon_rim.pipeline import run as rim_run  # noqa: E402
+from nrim.pipeline import run as rim_run  # noqa: E402
 from test_review import gap  # noqa: E402,F401 - fixture: a fixation in a gap of the e2e recording
 
 
@@ -31,7 +31,7 @@ def plugin_module():
 
     QApplication.instance() or QApplication([])
     sys.path.insert(0, str(ROOT / "neon_player_plugin"))
-    import reference_image_mapper as mod
+    import nrim_plugin as mod
 
     yield mod
     sys.path.remove(str(ROOT / "neon_player_plugin"))
@@ -93,7 +93,7 @@ def test_settings_panel_layout(plugin_module):
     b = list(ctl.buttons.values())
     assert all(not x.icon().isNull() and x.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly for x in b[:3])  # start/stop/export
     assert all(x.icon().isNull() for x in b[3:]) and b[3].width() == b[4].width()  # AOI and Review fixations: equally wide
-    assert mod.ReferenceImageMapperPlugin.label == "Reference Image Mapper 2D"
+    assert mod.ReferenceImageMapperPlugin.label == "NRIM 2D"
     assert labels["cpu_cores"] == "CPU cores" and labels["export_validation_video"] == "Validation video" and "job_controls" not in labels and "frame_step" not in w
     items = lambda name: [w[name].widget.itemText(i) for i in range(w[name].widget.count())]  # noqa: E731
     assert items("analyse") == ["Export window", "Between two events", "Whole recording"]
@@ -183,8 +183,8 @@ def test_reference_check_warning(plugin_module, tmp_path):
     from PySide6.QtWidgets import QApplication, QToolButton
     from qt_property_widgets.widgets import PropertyForm
 
-    from neon_rim.checker import ReferenceCheck
-    from neon_rim.synthetic import make_reference_image
+    from nrim.checker import ReferenceCheck
+    from nrim.synthetic import make_reference_image
 
     mod = plugin_module
     p = mod.ReferenceImageMapperPlugin()
@@ -220,7 +220,7 @@ def test_reference_check_warning(plugin_module, tmp_path):
 
 def test_heatmap_settings(plugin_module):
     """Development plan 4b: palette, smoothing, opacity and background reach the export config and are saved."""
-    from neon_rim.config import HEATMAP_PALETTES
+    from nrim.config import HEATMAP_PALETTES
 
     p = plugin_module.ReferenceImageMapperPlugin()
     assert (p.heatmap_palette, p.heatmap_smoothing, p.heatmap_opacity, p.heatmap_background) == ("blue", 2.5, 90, "gray")
@@ -268,7 +268,7 @@ def test_status_box_and_summary_text(plugin_module):
     img = QImage(1600, 1200, QImage.Format.Format_RGB32)
     img.fill(0)
     p = QPainter(img)
-    plugin_module.draw_status(p, "Reference Image Mapper: 40 % (400 / 1,000 frames)", 1600, 1200)
+    plugin_module.draw_status(p, "NRIM 2D: 40 % (400 / 1,000 frames)", 1600, 1200)
     p.end()
     arr = np.frombuffer(img.constBits(), np.uint8).reshape(1200, 1600, 4)
     assert (arr[1125:1178, 25:600, :3].min(axis=2) > 220).mean() > 0.5  # white box at the bottom left
@@ -280,7 +280,7 @@ def test_status_box_and_summary_text(plugin_module):
 
 
 def test_reference_view_renders(plugin_module):
-    from neon_rim.synthetic import make_reference_image
+    from nrim.synthetic import make_reference_image
 
     v = plugin_module.ReferenceView(make_reference_image(1, 300, 400))
     v.update_view(np.array([[150.0, 200.0]]), "frame 3: localized")
@@ -296,8 +296,8 @@ def test_aoi_editor(plugin_module, tmp_path, monkeypatch):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QAbstractItemView, QApplication, QLineEdit, QToolButton
 
-    from neon_rim.aoi import load_aois, rectangle, save_aois
-    from neon_rim.synthetic import make_reference_image
+    from nrim.aoi import load_aois, rectangle, save_aois
+    from nrim.synthetic import make_reference_image
 
     mod = plugin_module
     img = make_reference_image(1, 300, 400)
@@ -433,7 +433,7 @@ def test_aoi_labels_readable_on_dark_image(plugin_module):
     """User request: AOI names on a light background (black text on dark image parts was unreadable)."""
     from PySide6.QtWidgets import QApplication
 
-    from neon_rim.aoi import rectangle
+    from nrim.aoi import rectangle
 
     v = plugin_module.ReferenceView(np.zeros((400, 300, 3), np.uint8))  # black image
     v.aois.append(rectangle("logo", 50, 50, 250, 350))
@@ -454,8 +454,8 @@ def test_aoi_name_editor_readable_in_neon_player_theme(plugin_module):
     from PySide6.QtGui import QColor, QPalette
     from PySide6.QtWidgets import QApplication, QLineEdit
 
-    from neon_rim.aoi import rectangle
-    from neon_rim.synthetic import make_reference_image
+    from nrim.aoi import rectangle
+    from nrim.synthetic import make_reference_image
 
     app = QApplication.instance()
     old = (app.styleSheet(), app.palette())
@@ -511,7 +511,7 @@ def test_review_panel(plugin_module, e2e_recording, gap, tmp_path):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QToolButton
 
-    from neon_rim.review import effective, load_log
+    from nrim.review import effective, load_log
     from test_review import run_with, session
 
     mod = plugin_module
@@ -730,8 +730,8 @@ def test_review_session_equals_export(plugin_module, e2e_recording, e2e_run, tmp
     frames of the export window are not analysed (their results would change what the corrections were made on)."""
     from types import SimpleNamespace
 
-    from neon_rim.config import MapperConfig
-    from neon_rim.localization import ReferenceModel
+    from nrim.config import MapperConfig
+    from nrim.localization import ReferenceModel
 
     mod = plugin_module
     ref = tmp_path / "poster.png"
@@ -763,8 +763,8 @@ def test_review_button_opens_docked_panel(plugin_module, e2e_recording, tmp_path
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QWidget
 
-    from neon_rim.config import MapperConfig
-    from neon_rim.localization import ReferenceModel
+    from nrim.config import MapperConfig
+    from nrim.localization import ReferenceModel
 
     mod = plugin_module
     assert "CursorShape.WaitCursor" not in Path(mod.__file__).read_text()
@@ -819,14 +819,17 @@ def test_review_button_opens_docked_panel(plugin_module, e2e_recording, tmp_path
 
 
 def test_install_script_vendors_engine(tmp_path):
+    (tmp_path / "reference_image_mapper").mkdir()  # v0.9.0 install: same plugin class, must be removed
+    (tmp_path / "reference_image_mapper" / "__init__.py").write_text("")
     subprocess.run([sys.executable, str(ROOT / "tools" / "install_plugin.py"), "--target", str(tmp_path)], check=True, capture_output=True)
-    d = tmp_path / "reference_image_mapper"
-    assert (d / "__init__.py").exists() and (d / "neon_rim" / "pipeline.py").exists()
-    assert (d / "docs" / "method.md").exists() and (d / "neon_rim" / "help_texts.py").exists()  # Help window links
-    assert (d / "neon_rim" / "report_template.html").exists()  # report.html of every export
+    assert not (tmp_path / "reference_image_mapper").exists()
+    d = tmp_path / "nrim_plugin"
+    assert (d / "__init__.py").exists() and (d / "nrim" / "pipeline.py").exists()
+    assert (d / "docs" / "method.md").exists() and (d / "nrim" / "help_texts.py").exists()  # Help window links
+    assert (d / "nrim" / "report_template.html").exists()  # report.html of every export
     subprocess.run([sys.executable, str(ROOT / "tools" / "install_plugin.py"), "--zip", str(tmp_path / "p.zip")], check=True, capture_output=True)
     names = zipfile.ZipFile(tmp_path / "p.zip").namelist()
-    assert "reference_image_mapper/__init__.py" in names and "reference_image_mapper/neon_rim/localization.py" in names
+    assert "nrim_plugin/__init__.py" in names and "nrim_plugin/nrim/localization.py" in names
     # the plugin declares no PEP 723 dependencies: everything it imports ships with Neon Player
     assert "# /// script" not in (d / "__init__.py").read_text()
 
@@ -903,7 +906,7 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     assert st["state"] == "done" and "speed/accuracy 3" in st["message"] and "2 CPU cores" in st["message"]
 
     # 4. export for the export window, reusing the cache; AOIs next to the reference image are used (plan item 1)
-    from neon_rim.aoi import aoi_path, grid_aois, save_aois
+    from nrim.aoi import aoi_path, grid_aois, save_aois
 
     ref = tmp_path / "poster.png"  # a copy: an AOI file next to the shared test reference would change other tests
     shutil.copy(e2e_recording.reference_path, ref)
@@ -913,7 +916,7 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     dest.mkdir()
     r = _run_job(rec, env, tmp_path, "ReferenceImageMapperPlugin.bg_export", str(dest))
     assert r.returncode == 0, r.stderr[-3000:]
-    out = dest / "reference_image_mapper"
+    out = dest / "nrim"
     s = json.loads((out / "summary.json").read_text())
     assert s["localization"]["cache"]["used"] and s["localization"]["cache"]["frames_localized_now"] == 0
     assert (out / "report.html").exists() and s["outputs"]["report"]["bytes"] > 0  # plan 4c: also from the plugin
@@ -933,16 +936,16 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     dest2.mkdir()
     r = _run_job(rec, env, tmp_path, "ReferenceImageMapperPlugin.bg_export", str(dest2))
     assert r.returncode == 0, r.stderr[-3000:]
-    out2 = dest2 / "reference_image_mapper"
+    out2 = dest2 / "nrim"
     s2 = json.loads((out2 / "summary.json").read_text())
     assert s2["config"]["tracking"]["enabled"] and "frames_tracked" in s2["localization"]
     assert "mapped via tracked frame" in pd.read_csv(out2 / "gaze_mapped.csv").columns
     assert "Fill gaps:" in json.loads((cache / "job_status.json").read_text())["message"]
     assert (cache / "localization_100" / "localization.csv").read_bytes() == cached
-    # 6. corrections (plan item 5): a log next to the reference image is applied by Export exactly as by neon-rim map
-    from neon_rim.localization import LOCALIZED
-    from neon_rim.pipeline import run
-    from neon_rim.review import append_event, corrections_path, fixation_value, frame_value, make_event
+    # 6. corrections (plan item 5): a log next to the reference image is applied by Export exactly as by nrim map
+    from nrim.localization import LOCALIZED
+    from nrim.pipeline import run
+    from nrim.review import append_event, corrections_path, fixation_value, frame_value, make_event
 
     _write_settings(rec, e2e_recording, (int(ft[0]), int(ft[-1])), {"analyse": "export_window", "reference_image": str(ref)})
     shutil.copytree(cache / "localization_100", tmp_path / "cli_cache")
@@ -964,7 +967,7 @@ def test_headless_neon_player_jobs(e2e_recording, tmp_path):
     dest3.mkdir()
     r = _run_job(rec, env, tmp_path, "ReferenceImageMapperPlugin.bg_export", str(dest3))
     assert r.returncode == 0, r.stderr[-3000:]
-    out3 = dest3 / "reference_image_mapper"
+    out3 = dest3 / "nrim"
     cli = run(rec, ref, tmp_path / "cli_corrected", window=window, validation_video=False, cache_dir=tmp_path / "cli_cache",
               missing_calibration="typical")
     assert cli.summary["corrections"]["fixations_placed"] == 1 and cli.summary["corrections"]["frames_rejected"] == 1
@@ -981,9 +984,9 @@ def test_isolated_frame_gaze_shown_through_its_own_detection(plugin_module, e2e_
     frame 4623 of cat_study had no ring)."""
     from pupil_labs.neon_player import Plugin
 
-    from neon_rim.config import MapperConfig
-    from neon_rim.mapping import LocalizationTable
-    from neon_rim.recording import load_recording
+    from nrim.config import MapperConfig
+    from nrim.mapping import LocalizationTable
+    from nrim.recording import load_recording
 
     mod = plugin_module
     t = LocalizationTable.load(e2e_run.out_dir / ".cache")

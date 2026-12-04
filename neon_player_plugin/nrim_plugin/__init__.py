@@ -1,6 +1,6 @@
-"""Reference Image Mapper 2D - Neon Player plugin (offline, flat reference images).
+"""NRIM 2D - Neon Player plugin (offline, flat reference images).
 
-Thin adapter around the ``neon_rim`` processing engine (vendored next to this file by
+Thin adapter around the ``nrim`` processing engine (vendored next to this file by
 ``tools/install_plugin.py``). What it adds to Neon Player:
 
 * settings: reference image (checked in the background when selected: a warning with advice
@@ -26,7 +26,7 @@ Thin adapter around the ``neon_rim`` processing engine (vendored next to this fi
     and validation images for the export window (frames not yet localized are localized
     first), honouring the gaze offset of the Gaze Data plugin;
 * a "?" button next to every setting and a "Help" button in the plugin header; the texts
-  are in ``neon_rim/help_texts.py`` (also ``docs/plugin_help.md``);
+  are in ``nrim/help_texts.py`` (also ``docs/plugin_help.md``);
 * scene overlay: projected outline of the reference image on localized frames, or the
   rejection reason;
 * timeline row "Reference image localized".
@@ -69,27 +69,27 @@ except ImportError:  # pragma: no cover - older Neon Player: the reviewer's name
     GlobalPluginProperties = None
 
 try:  # vendored copy (installed plugin)
-    from .neon_rim import pipeline as rim_pipeline
-    from .neon_rim.aoi import COLORS, aoi_path, contains, grid_aois, load_aois, parse_grid, polygon_area, rectangle, save_aois, unique_name
-    from .neon_rim.camera import CameraModel
-    from .neon_rim.checker import GOOD, check_file
-    from .neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, TrackingConfig, config_hash
-    from .neon_rim.config import HEATMAP_PALETTES, QUALITY_LEVELS
-    from .neon_rim.help_texts import DOCS, HELP, help_markdown
-    from .neon_rim.localization import LOCALIZED, REJECTED, TRACKED, FrameLocalizer, ReferenceModel
-    from .neon_rim.mapping import MANUAL, MAPPED, NOT_PROCESSED, LocalizationTable, map_points
-    from .neon_rim.review import REASONS, ReviewSession, corrections_path
-except ImportError:  # development: neon_rim installed as a package
-    from neon_rim import pipeline as rim_pipeline
-    from neon_rim.aoi import COLORS, aoi_path, contains, grid_aois, load_aois, parse_grid, polygon_area, rectangle, save_aois, unique_name
-    from neon_rim.camera import CameraModel
-    from neon_rim.checker import GOOD, check_file
-    from neon_rim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, TrackingConfig, config_hash
-    from neon_rim.config import HEATMAP_PALETTES, QUALITY_LEVELS
-    from neon_rim.help_texts import DOCS, HELP, help_markdown
-    from neon_rim.localization import LOCALIZED, REJECTED, TRACKED, FrameLocalizer, ReferenceModel
-    from neon_rim.mapping import MANUAL, MAPPED, NOT_PROCESSED, LocalizationTable, map_points
-    from neon_rim.review import REASONS, ReviewSession, corrections_path
+    from .nrim import pipeline as rim_pipeline
+    from .nrim.aoi import COLORS, aoi_path, contains, grid_aois, load_aois, parse_grid, polygon_area, rectangle, save_aois, unique_name
+    from .nrim.camera import CameraModel
+    from .nrim.checker import GOOD, check_file
+    from .nrim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, TrackingConfig, config_hash
+    from .nrim.config import HEATMAP_PALETTES, QUALITY_LEVELS
+    from .nrim.help_texts import DOCS, HELP, help_markdown
+    from .nrim.localization import LOCALIZED, REJECTED, TRACKED, FrameLocalizer, ReferenceModel
+    from .nrim.mapping import MANUAL, MAPPED, NOT_PROCESSED, LocalizationTable, map_points
+    from .nrim.review import REASONS, ReviewSession, corrections_path
+except ImportError:  # development: nrim installed as a package
+    from nrim import pipeline as rim_pipeline
+    from nrim.aoi import COLORS, aoi_path, contains, grid_aois, load_aois, parse_grid, polygon_area, rectangle, save_aois, unique_name
+    from nrim.camera import CameraModel
+    from nrim.checker import GOOD, check_file
+    from nrim.config import HeatmapConfig, LocalizerConfig, MapperConfig, MappingConfig, TrackingConfig, config_hash
+    from nrim.config import HEATMAP_PALETTES, QUALITY_LEVELS
+    from nrim.help_texts import DOCS, HELP, help_markdown
+    from nrim.localization import LOCALIZED, REJECTED, TRACKED, FrameLocalizer, ReferenceModel
+    from nrim.mapping import MANUAL, MAPPED, NOT_PROCESSED, LocalizationTable, map_points
+    from nrim.review import REASONS, ReviewSession, corrections_path
 
 logger = logging.getLogger(__name__)
 TIMELINE_ROW = "Reference image localized"
@@ -535,7 +535,7 @@ class ReferenceView(QWidget):
 
     def __init__(self, reference_bgr: np.ndarray, aoi_file: Path | None = None, sha256: str = "", image_file: str = "") -> None:
         super().__init__()
-        self.setWindowTitle("Reference Image Mapper 2D - AOI")
+        self.setWindowTitle("NRIM 2D - AOI")
         rgb = np.ascontiguousarray(reference_bgr[:, :, ::-1])
         h, w = rgb.shape[:2]
         self._ref = QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
@@ -1311,11 +1311,11 @@ class HelpWindow(QTextBrowser):
         w = cls.instance
         if key is None:
             d = docs_dir()
-            w.setWindowTitle("Reference Image Mapper 2D - help")
+            w.setWindowTitle("NRIM 2D - help")
             w.setMarkdown(help_markdown({n: QUrl.fromLocalFile(str(d / n)).toString() for n in DOCS} if d else None))
         else:
             title, text = HELP[key]
-            w.setWindowTitle(f"Reference Image Mapper 2D - {title}")
+            w.setWindowTitle(f"NRIM 2D - {title}")
             w.setMarkdown(f"## {title}\n\n{text}\n")
         w.show()
         w.raise_()
@@ -1506,7 +1506,7 @@ class JobControls(PropertyWidget):
         if self._plugin is None:
             return
         if name == "export":
-            folder = QFileDialog.getExistingDirectory(self, "Export to folder (results go to <folder>/reference_image_mapper)")
+            folder = QFileDialog.getExistingDirectory(self, "Export to folder (results go to <folder>/nrim)")
             if folder:
                 self._plugin.export(Path(folder))
             return
@@ -1593,8 +1593,9 @@ if GlobalPluginProperties is not None:
             self._reviewer = str(value).strip()
 
 
+# class name kept after the rename to NRIM 2D: Neon Player keys plugin settings and cache folders by it
 class ReferenceImageMapperPlugin(Plugin):
-    label = "Reference Image Mapper 2D"
+    label = "NRIM 2D"
     global_properties = ReferenceImageMapperGlobalProps() if GlobalPluginProperties is not None else None
     status_changed = Signal(str)
     check_changed = Signal(str)  # warning text of the reference check ("" = no warning)
@@ -1987,7 +1988,7 @@ class ReferenceImageMapperPlugin(Plugin):
         try:
             self._load_cached_impl()
         except Exception:  # noqa: BLE001
-            logger.exception("Reference Image Mapper: could not load cached results (ignored)")
+            logger.exception("NRIM 2D: could not load cached results (ignored)")
 
     def _load_cached_impl(self) -> None:
         if self.recording is None or not self._prepare():
@@ -2056,7 +2057,7 @@ class ReferenceImageMapperPlugin(Plugin):
     # -------------------------------------------------------------- job control
     def _start_job(self, kind: str, title: str, action_name: str, *args: object) -> None:
         if self._job is not None:
-            QMessageBox.information(None, "Reference Image Mapper 2D", "A job is already running. Press the stop button (square) first.")
+            QMessageBox.information(None, "NRIM 2D", "A job is already running. Press the stop button (square) first.")
             return
         self._write_status(state="starting", message=f"{title}: starting ...")
         self._job_kind = kind
@@ -2092,9 +2093,9 @@ class ReferenceImageMapperPlugin(Plugin):
         if state == "done" and self._job_kind == "export":
             self._load_aoi_stats(st.get("output", ""))
         if state == "done":
-            QMessageBox.information(None, "Reference Image Mapper 2D", st.get("message", "Finished."))
+            QMessageBox.information(None, "NRIM 2D", st.get("message", "Finished."))
         elif state == "failed":
-            QMessageBox.warning(None, "Reference Image Mapper - error",
+            QMessageBox.warning(None, "NRIM 2D - error",
                                 f"{st.get('message', 'The job failed.')}\n\nDetails are in the Neon Player log "
                                 "(~/Pupil Labs/Neon Player/logs/neon_player.log).")
         elif state != "stopped":
@@ -2102,7 +2103,7 @@ class ReferenceImageMapperPlugin(Plugin):
                    "crashed. Details are in ~/Pupil Labs/Neon Player/logs/neon_player.log.")
             self._write_status(state="failed", message=msg)
             self._set_status(msg)
-            QMessageBox.warning(None, "Reference Image Mapper - error", msg)
+            QMessageBox.warning(None, "NRIM 2D - error", msg)
 
     def _on_job_canceled(self) -> None:
         st = self._read_status()
@@ -2153,14 +2154,14 @@ class ReferenceImageMapperPlugin(Plugin):
         """Localize the reference image in the selected part of the recording (background job)."""
         if not self._reference_ok():
             if not self.headless:
-                QMessageBox.warning(None, "Reference Image Mapper 2D", "Select a reference image first.")
+                QMessageBox.warning(None, "NRIM 2D", "Select a reference image first.")
             logger.error("Select a reference image first")
             return
         try:
             a, b, desc = self.analysis_window()
         except Exception as exc:  # noqa: BLE001
             if not self.headless:
-                QMessageBox.warning(None, "Reference Image Mapper 2D", str(exc))
+                QMessageBox.warning(None, "NRIM 2D", str(exc))
             logger.error(str(exc))
             return
         if self.headless:
@@ -2212,7 +2213,7 @@ class ReferenceImageMapperPlugin(Plugin):
     def show_reference_view(self) -> None:
         """Open a window with the reference image, the mapped gaze of the current frame, the AOI editor and AOI statistics."""
         if not self._prepare():
-            QMessageBox.warning(None, "Reference Image Mapper 2D", "Select a reference image first.")
+            QMessageBox.warning(None, "NRIM 2D", "Select a reference image first.")
             return
         if self._view is not None:  # one editor per AOI file
             self._view.close()
@@ -2263,7 +2264,7 @@ class ReferenceImageMapperPlugin(Plugin):
     def show_review(self) -> None:
         """Review the export window: check doubtful fixations and frames, place fixations by hand (a panel next to the video)."""
         if not self._prepare():
-            QMessageBox.warning(None, "Reference Image Mapper 2D", "Select a reference image first.")
+            QMessageBox.warning(None, "NRIM 2D", "Select a reference image first.")
             return
         ref = Path(self._reference_image)
         if self._panel is None:
@@ -2415,22 +2416,22 @@ class ReferenceImageMapperPlugin(Plugin):
             self._view.set_stats(*self._aoi_stats)
 
     def export(self, destination: Path = Path()) -> None:
-        """Write mapped data and figures for the export window to ``destination/reference_image_mapper``."""
+        """Write mapped data and figures for the export window to ``destination/nrim``."""
         if not self._reference_ok():
-            logger.warning("Reference Image Mapper: no reference image selected, nothing exported")
+            logger.warning("NRIM 2D: no reference image selected, nothing exported")
             return
         if self.headless:
             for _ in self.bg_export(str(destination)):
                 pass
             return
-        self._start_job("export", "Reference Image Mapper export", "ReferenceImageMapperPlugin.bg_export", str(destination))
+        self._start_job("export", "NRIM 2D export", "ReferenceImageMapperPlugin.bg_export", str(destination))
 
     def bg_export(self, destination: str) -> T.Generator[ProgressUpdate, None, None]:
         title = "Exporting (frames not yet localized are localized first)"
         if not self._prepare():
             self._write_status(state="failed", message="Export: reference image or recording missing")
             raise RuntimeError("reference image or recording missing")
-        out = Path(destination) / "reference_image_mapper"
+        out = Path(destination) / "nrim"
         window = None
         try:
             window = tuple(int(v) for v in self.app.get_export_window())
@@ -2456,7 +2457,7 @@ class ReferenceImageMapperPlugin(Plugin):
             return {"message": msg, "output": str(out)}
 
         yield from self._run_with_status(title, work)
-        logger.info("Reference Image Mapper export written to %s", out)
+        logger.info("NRIM 2D export written to %s", out)
 
     # ---------------------------------------------------------------- rendering
     def frame_state(self, scene_idx: int) -> tuple[str, np.ndarray | None]:
@@ -2483,7 +2484,7 @@ class ReferenceImageMapperPlugin(Plugin):
         if rec is None:
             return
         if text := self.status_on_video():
-            draw_status(painter, "Reference Image Mapper 2D: " + text, int(rec.scene.width), int(rec.scene.height))
+            draw_status(painter, "NRIM 2D: " + text, int(rec.scene.width), int(rec.scene.height))
         if self._table is None:
             return
         idx = self.get_scene_idx_for_time(time_in_recording)

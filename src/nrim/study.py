@@ -1,14 +1,14 @@
-"""Batch processing of a whole study (development plan item 2): ``neon-rim batch``.
+"""Batch processing of a whole study (development plan item 2): ``nrim batch``.
 
 One recording at a time: every scene frame is decoded and its SIFT features are detected once for all
-reference images (as in ``neon-rim screen``); then each reference is mapped exactly as by ``neon-rim map``
+reference images (as in ``nrim screen``); then each reference is mapped exactly as by ``nrim map``
 into ``OUT/recordings/<recording folder>/<reference>/``. A recording is finished when its ``done.json``
 is written; later runs with the same settings skip it, and an interrupted localization continues from
 its cache. The combined tables, the data-quality table, the pooled heatmaps and the study report are
 rebuilt from all finished recordings at the end of every run (cheap), so participants.csv, exclusion
 rules and pooling can be changed without processing again.
 
-Definitions of every output: ``docs/output_format.md``, section "Study (neon-rim batch)".
+Definitions of every output: ``docs/output_format.md``, section "Study (nrim batch)".
 """
 
 from __future__ import annotations
@@ -164,14 +164,14 @@ def _process(path: Path, rec_out: Path, refs: list[Path], models: list[Reference
     logfile = (rec_out / "log.txt").open("a", encoding="utf-8")
     handler = logging.FileHandler(rec_out / "log.txt", encoding="utf-8")  # warnings of the processing code
     handler.setLevel(logging.WARNING)
-    logging.getLogger("neon_rim").addHandler(handler)
+    logging.getLogger("nrim").addHandler(handler)
 
     def note(msg: str) -> None:
         logfile.write(f"{datetime.now().isoformat(timespec='seconds')}  {msg}\n")
         logfile.flush()
 
     try:
-        note(f"=== neon-rim {__version__} batch: {path}")
+        note(f"=== nrim {__version__} batch: {path}")
         rec = load_recording(path, missing_calibration=opts["missing_calibration"])
         try:
             check_output_location(rec_out, rec.path)
@@ -221,13 +221,13 @@ def _process(path: Path, rec_out: Path, refs: list[Path], models: list[Reference
         note(f"{'INTERRUPTED' if isinstance(exc, KeyboardInterrupt) else 'FAILED'}: {exc!r}\n{traceback.format_exc()}")
         raise
     finally:
-        logging.getLogger("neon_rim").removeHandler(handler)
+        logging.getLogger("nrim").removeHandler(handler)
         handler.close()
         logfile.close()
 
 
 def _fingerprint(refs: list[Path], cfg: MapperConfig, step: int, opts: dict) -> str:
-    h = hashlib.sha256(json.dumps({"neon_rim": __version__, "config": cfg.to_dict(), "frame_step": step,
+    h = hashlib.sha256(json.dumps({"nrim": __version__, "config": cfg.to_dict(), "frame_step": step,
                                    **{k: opts[k] for k in ("start_event", "end_event", "missing_calibration", "validation_video")}},
                                   sort_keys=True, default=str).encode())
     for r in refs:  # a changed image or AOI file means processing again
@@ -459,7 +459,7 @@ def run_study(
 
     _write_csv(data_dictionary(tracking=cfg.tracking.enabled), out / "data_dictionary.csv")
     meta = {
-        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "neon_rim": __version__,
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "nrim": __version__,
         "study": str(study), "references": [{"file": str(r), "aois": len(aois[r.stem])} for r in refs],
         "participants": str(participants) if participants else None, "level": level, "frame_step": step,
         "config": cfg.to_dict(), "options": opts, "pooling": pooling,
@@ -561,11 +561,11 @@ def _html(meta: dict, dq: pd.DataFrame, out: Path, refs, models, pcols) -> str:
         cards.append(f"<div class='card'><h3>{e(r.name)}</h3><div class='imgs'>{''.join(figs)}</div>{summ}</div>")
     files = ", ".join(f"<code>{e(f)}</code> ({n:,} rows)" for f, n in meta["files"].items())
     level = f"level {meta['level']}: " if meta["level"] else ""
-    footer = (f"<h2>Settings and files</h2><p class='stats'>neon-rim {e(meta['neon_rim'])}; {level}frame step {meta['frame_step']}, "
+    footer = (f"<h2>Settings and files</h2><p class='stats'>nrim {e(meta['nrim'])}; {level}frame step {meta['frame_step']}, "
               f"scene scale {meta['config']['localizer']['scene_scale']}; heatmap weighting "
               f"{e(meta['heatmap_weighting'])}; pooling {e(meta['pooling'])}. Files: <code>data_quality.csv</code>, {files}, "
               f"<code>heatmaps/</code>, <code>study_summary.json</code>, <code>data_dictionary.csv</code>; per recording "
-              f"<code>recordings/&lt;folder&gt;/</code> (outputs of <code>neon-rim map</code> per reference image, <code>log.txt</code>).</p>")
+              f"<code>recordings/&lt;folder&gt;/</code> (outputs of <code>nrim map</code> per reference image, <code>log.txt</code>).</p>")
     body = head + note + warn + table + "<h2>Pooled heatmaps</h2>" + "".join(cards) + footer
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>Study report</title><style>{_CSS}a{{color:var(--accent)}}</style></head><body><main>{body}</main></body></html>")

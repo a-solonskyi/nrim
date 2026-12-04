@@ -12,10 +12,10 @@ import pandas as pd
 import pytest
 
 from conftest import tree_digest
-from neon_rim.pipeline import run
-from neon_rim.schema import data_dictionary
-from neon_rim.synthetic import Scenario, generate_recording
-from neon_rim.viz import compute_density
+from nrim.pipeline import run
+from nrim.schema import data_dictionary
+from nrim.synthetic import Scenario, generate_recording
+from nrim.viz import compute_density
 
 
 @pytest.fixture(scope="module")
@@ -185,8 +185,8 @@ def _lightness(bgr_lut: np.ndarray, cvd: np.ndarray) -> np.ndarray:
 
 def test_heatmap_palettes():
     """Development plan 4b: only colours change; every palette has a legend and is ordered in lightness."""
-    from neon_rim.config import HEATMAP_PALETTES, HeatmapConfig
-    from neon_rim.viz import _lut, make_heatmap
+    from nrim.config import HEATMAP_PALETTES, HeatmapConfig
+    from nrim.viz import _lut, make_heatmap
 
     rng = np.random.default_rng(3)
     fix = pd.DataFrame({"fixation detected in reference image": True, "fixation x [px]": rng.uniform(0, 400, 30),
@@ -223,10 +223,10 @@ def test_heatmap_palettes():
 
 
 def test_stopped_localization_is_kept_and_resumed(e2e_recording, tmp_path):
-    from neon_rim.config import MapperConfig
-    from neon_rim.localization import ReferenceModel
-    from neon_rim.pipeline import Cancelled, get_localization
-    from neon_rim.recording import load_recording
+    from nrim.config import MapperConfig
+    from nrim.localization import ReferenceModel
+    from nrim.pipeline import Cancelled, get_localization
+    from nrim.recording import load_recording
 
     rec = load_recording(e2e_recording.cloud_dir)
     ref = ReferenceModel.from_file(e2e_recording.reference_path)
@@ -245,7 +245,7 @@ def test_stopped_localization_is_kept_and_resumed(e2e_recording, tmp_path):
 
 
 def test_frames_start_mid_video_match_sequential(e2e_recording):
-    from neon_rim.recording import load_recording
+    from nrim.recording import load_recording
 
     for d in (e2e_recording.cloud_dir, e2e_recording.native_dir):
         rec = load_recording(d)

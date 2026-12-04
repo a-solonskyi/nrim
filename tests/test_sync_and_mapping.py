@@ -4,10 +4,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from neon_rim.camera import CameraModel
-from neon_rim.config import MappingConfig
-from neon_rim.localization import LOCALIZED, FrameLocalization
-from neon_rim.mapping import (
+from nrim.camera import CameraModel
+from nrim.config import MappingConfig
+from nrim.localization import LOCALIZED, FrameLocalization
+from nrim.mapping import (
     INVALID_GAZE,
     MAPPED,
     NO_SCENE_FRAME,

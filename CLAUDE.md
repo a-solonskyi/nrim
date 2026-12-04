@@ -1,6 +1,6 @@
-# neon-rim - project rules
+# NRIM 2D - project rules
 
-Offline reference image mapper for Pupil Labs Neon recordings (`src/neon_rim`, CLI `neon-rim`,
+NRIM 2D (NRIM is Not a Reference Image Mapper): offline gaze mapping onto a reference image for Pupil Labs Neon recordings (`src/nrim`, CLI `nrim`,
 Neon Player plugin in `neon_player_plugin/`).
 
 ## Standing rules

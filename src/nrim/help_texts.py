@@ -1,7 +1,7 @@
 """Explanations of the Neon Player plugin's settings and buttons (Markdown).
 
 One source for the "?" buttons, the Help window and ``docs/plugin_help.md`` (regenerate it with
-``python -m neon_rim.help_texts > docs/plugin_help.md``; a test checks that it is up to date).
+``python -m nrim.help_texts > docs/plugin_help.md``; a test checks that it is up to date).
 Measured numbers are copied from ``docs/method.md`` (sections 3 and 3b).
 """
 
@@ -35,7 +35,7 @@ The simulation is optimistic (flat, evenly lit, no reflections or motion blur), 
 can still fail in a real store, and 3D objects are not detected reliably. A photo of a whole shelf,
 display or fridge is judged as if it were a flat poster, so it can be rated *good* and still not be
 found (real study: 40 such photos all rated *good*, 9 found). The check does not
-change any results. For a whole folder use `neon-rim check-references FOLDER` (HTML report)."""),
+change any results. For a whole folder use `nrim check-references FOLDER` (HTML report)."""),
     "analyse": ("Analyse", """\
 Which part of the recording the *start* button analyses.
 
@@ -129,7 +129,7 @@ How the reference image is shown under the heatmap: **Grey** (default) = light, 
 greyscale so the colours stand out; **Colour** = light, faded colour image. Display only."""),
     "aois": ("AOIs (areas of interest)", """\
 Drawn in the *AOI* window and saved at once next to the reference image as
-`<image name>.aois.json`; every *Export* (and `neon-rim map`) uses them.
+`<image name>.aois.json`; every *Export* (and `nrim map`) uses them.
 
 * **Pointer** (arrow icon, key **V**): click an AOI to select it, drag it to move it, drag a corner to reshape
   it. **Delete** (bin icon, or the delete key) removes the selected AOI.
@@ -172,7 +172,7 @@ Right-click the list: the fixation at the playhead, revert all."""),
 * **stop** (square): stops the running job. Work done so far is kept; *start* continues from there.
 * **export** (arrow out of a tray; or Neon Player's *Export all*): writes mapped gaze and fixation CSVs,
   heatmaps, scanpath, validation images and AOI statistics for the **export window** to
-  `<folder>/reference_image_mapper`. Frames not yet localized are localized first. The gaze offset of
+  `<folder>/nrim`. Frames not yet localized are localized first. The gaze offset of
   the Gaze Data plugin is applied.
 * **AOI**: opens a window with the reference image and the mapped gaze of the current frame (follows
   playback). AOIs are drawn there; its table shows the AOI statistics of the last *export*.
@@ -189,7 +189,7 @@ DOCS = {
 
 def help_markdown(docs_links: dict[str, str] | None = None) -> str:
     """All explanations as one Markdown document; ``docs_links`` maps doc names to URLs."""
-    parts = ["# Reference Image Mapper 2D - help\n"]
+    parts = ["# NRIM 2D - help\n"]
     parts += [f"## {title}\n\n{text}\n" for title, text in HELP.values()]
     parts.append("## Documentation\n")
     links = docs_links or {}

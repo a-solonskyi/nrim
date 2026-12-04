@@ -16,10 +16,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from neon_rim.aoi import aoi_path, aoi_tables, contains, grid_aois, load_aois, parse_grid, rectangle, resolve, save_aois, unique_name
-from neon_rim.config import AOIConfig, MapperConfig
-from neon_rim.pipeline import run
-from neon_rim.schema import data_dictionary
+from nrim.aoi import aoi_path, aoi_tables, contains, grid_aois, load_aois, parse_grid, rectangle, resolve, save_aois, unique_name
+from nrim.config import AOIConfig, MapperConfig
+from nrim.pipeline import run
+from nrim.schema import data_dictionary
 
 ROOT = Path(__file__).resolve().parents[1]
 MS = 1_000_000
@@ -44,7 +44,7 @@ def test_aoi_file_roundtrip_and_validation(tmp_path):
         with pytest.raises(ValueError, match=msg):
             save_aois(tmp_path / "bad.aois.json", bad, 10, 10)
     (tmp_path / "junk.json").write_text('{"aois": []}')
-    with pytest.raises(ValueError, match="not a neon-rim AOI file"):
+    with pytest.raises(ValueError, match="not a nrim AOI file"):
         load_aois(tmp_path / "junk.json")
     (tmp_path / "broken.json").write_text("{")
     with pytest.raises(ValueError, match="cannot read"):
@@ -178,7 +178,7 @@ def test_aoi_metrics_match_ground_truth(aoi_run, e2e_recording):
     """Acceptance: metrics computed from true positions/timings match within one gaze sample interval.
 
     True values use the ground truth (exact reference positions, fixation start/duration) and OpenCV's
-    point-in-polygon test (independent of neon_rim.aoi). The set of observed data is that of the run:
+    point-in-polygon test (independent of nrim.aoi). The set of observed data is that of the run:
     mapped samples and mapped fixations (the rest is unknown by design). A sample/fixation can only be
     assigned differently if its mapping error exceeds its distance to the AOI outline ("ambiguous").
     """
@@ -267,7 +267,7 @@ def test_report_shows_aois(aoi_run, tmp_path):
 
 
 def test_cli_aoi_grid_and_bad_aoi_file(e2e_recording, e2e_run, tmp_path):
-    from neon_rim.cli import main
+    from nrim.cli import main
 
     out = tmp_path / "grid"
     common = [str(e2e_recording.cloud_dir), str(e2e_recording.reference_path), "--no-video", "-q"]

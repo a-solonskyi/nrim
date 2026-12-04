@@ -13,19 +13,19 @@ Plan about 2-3 hours.
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[opencv,native,video]"                # in the repository folder
-neon-rim --version
+nrim --version
 ```
 
 **Neon Player plugin** (tested with Neon Player 6.1.1 on macOS, packaged app and from source; Windows untested):
 
 ```bash
-python tools/install_plugin.py           # copies to ~/Pupil Labs/Neon Player/plugins/reference_image_mapper
+python tools/install_plugin.py           # copies to ~/Pupil Labs/Neon Player/plugins/nrim_plugin
 ```
 
-or `python tools/install_plugin.py --zip rim_plugin.zip` and unpack the zip into
+or `python tools/install_plugin.py --zip nrim_plugin.zip` and unpack the zip into
 `~/Pupil Labs/Neon Player/plugins/` (on Windows `C:\Users\<you>\Pupil Labs\Neon Player\plugins\`).
 Restart Neon Player, open a recording, *Plugins -> Add/Remove* -> enable
-**Reference Image Mapper 2D**. No packages are downloaded; if the plugin does not appear,
+**NRIM 2D**. No packages are downloaded; if the plugin does not appear,
 check `~/Pupil Labs/Neon Player/logs/neon_player.log` for "Failed to import plugin module".
 
 ## 1. Record validation material (with the Neon device)
@@ -52,15 +52,15 @@ R1 as *Timeseries Data + Scene Video* to compare both routes.
 Standalone:
 
 ```bash
-neon-rim map "/path/to/R1" reference.png -o results/R1
-neon-rim map "/path/to/R3" reference.png -o results/R3 --no-video
+nrim map "/path/to/R1" reference.png -o results/R1
+nrim map "/path/to/R3" reference.png -o results/R3 --no-video
 ```
 
 In Neon Player: select the reference image in the plugin settings, choose **Analyse**
 (*Export window* = between the timeline's trim marks; *Between two events* with a start and end event
 name; or *Whole recording*), press **start** (the triangle; progress appears at the bottom of
 the scene video; **stop**, the square, ends it, partial results are kept), then **export** (or *Export all*). Results
-are in `<export folder>/reference_image_mapper/`. Use **AOI** while playing
+are in `<export folder>/nrim/`. Use **AOI** while playing
 back to see the mapped gaze next to the scene.
 
 ## 3. Checks and acceptance criteria
@@ -98,7 +98,7 @@ res <- ev |> filter(name %in% dots$name) |> rowwise() |> mutate(
 
 * Many frames rejected although the target is clearly visible: try `--scene-scale 1.0` (default)
   and a higher-resolution reference image; check `frame_localizations.csv` -> `localization status`
-  to see which criterion rejects. Lowering thresholds (`neon-rim config > cfg.json`, edit, `--config cfg.json`)
+  to see which criterion rejects. Lowering thresholds (`nrim config > cfg.json`, edit, `--config cfg.json`)
   must be re-validated with check 4 and check 3.
 * False localizations (check 4 fails): raise `min_inliers` (e.g. 30) and `min_photometric_score`.
 * Processing too slow: `--scene-scale 0.5` (~2.5x faster; slightly less accurate, small/distant
@@ -106,6 +106,6 @@ res <- ev |> filter(name %in% dots$name) |> rowwise() |> mutate(
 
 ## 5. What to report back for the next development step
 
-`summary.json` of R1-R3, a few `validation_frame_*.png` (`neon-rim frame results/R2 --frames ...`)
+`summary.json` of R1-R3, a few `validation_frame_*.png` (`nrim frame results/R2 --frames ...`)
 of failures, the dot-error table, the Neon Player version, OS, and the log file if the plugin
 misbehaves. These files contain no participant video.

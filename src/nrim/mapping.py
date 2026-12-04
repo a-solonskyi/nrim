@@ -39,7 +39,7 @@ OUTSIDE_WINDOW = "outside_window"  # scene frame lies outside the analysed time 
 BRACKET_NOT_LOCALIZED = "bracket_not_localized"  # interpolation: one of the two bracketing frames not localized
 
 NOT_PROCESSED = "not_processed"  # frame status: outside the analysed window / not decoded
-MANUAL = "manual"  # fixation mapping method: position placed by a reviewer (neon_rim.review)
+MANUAL = "manual"  # fixation mapping method: position placed by a reviewer (nrim.review)
 
 
 @dataclass
@@ -54,7 +54,7 @@ class LocalizationTable:
     ref_width: int
     ref_height: int
     meta: dict
-    tracking: pd.DataFrame | None = None  # TRACKING_COLUMNS per frame once neon_rim.tracking has run (never cached)
+    tracking: pd.DataFrame | None = None  # TRACKING_COLUMNS per frame once nrim.tracking has run (never cached)
     review: np.ndarray | None = None  # per frame "", "accepted" or "rejected" once corrections are applied (never cached)
 
     METRIC_COLUMNS = (
@@ -202,7 +202,7 @@ def map_points(
     If only every n-th frame was analysed (``frame_step`` > 1), samples are mapped through
     the analysed frames around them (interpolation then spans n frame intervals; the
     tolerance ``max_frame_offset_ms`` must be large enough, see
-    :func:`neon_rim.pipeline.mapping_config_for_step`). Samples outside the analysed span get
+    :func:`nrim.pipeline.mapping_config_for_step`). Samples outside the analysed span get
     status ``outside_window``.
     """
     cfg = cfg or MappingConfig()

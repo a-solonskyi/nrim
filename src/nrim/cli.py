@@ -1,4 +1,4 @@
-"""Command-line interface: ``neon-rim map | frame | screen | batch | check-references | config | synth``."""
+"""Command-line interface: ``nrim map | frame | screen | batch | check-references | config | synth``."""
 
 from __future__ import annotations
 
@@ -219,8 +219,8 @@ def cmd_synth(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="neon-rim", description="Offline reference image mapper for Pupil Labs Neon recordings")
-    ap.add_argument("--version", action="version", version=f"neon-rim {__version__}")
+    ap = argparse.ArgumentParser(prog="nrim", description="NRIM 2D: offline gaze mapping onto a reference image for Pupil Labs Neon recordings")
+    ap.add_argument("--version", action="version", version=f"nrim {__version__}")
     ap.add_argument("-v", "--verbose", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -249,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
                         "'localized' (off by default; settings in the config file, section 'tracking')")
     m.add_argument("--no-corrections", action="store_true",
                    help="ignore the reviewer's corrections (<reference image name>.corrections/<recording id>.jsonl, made in the plugin's Review fixations panel): the automatic result")
-    m.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
+    m.add_argument("--config", help="JSON file with settings (see 'nrim config')")
     m.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error",
                    help="behaviour when the recording has no scene-camera calibration (default: error)")
     m.add_argument("--allow-frame-count-mismatch", action="store_true",
@@ -261,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     m.set_defaults(func=cmd_map)
 
     f = sub.add_parser("frame", help="render side-by-side validation images for frames of a finished run")
-    f.add_argument("run", help="output folder of 'neon-rim map'")
+    f.add_argument("run", help="output folder of 'nrim map'")
     f.add_argument("--frames", type=int, nargs="*", default=[], help="scene frame indices")
     f.add_argument("--time-s", type=float, help="time in seconds after the first scene frame")
     f.add_argument("-o", "--output", help="folder for the PNGs (default: the run folder)")
@@ -306,10 +306,10 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--min-localization", type=float, metavar="PCT", help="exclusion rule: minimum localization coverage [%%]")
     b.add_argument("--min-mapping", type=float, metavar="PCT", help="exclusion rule: minimum gaze mapping coverage [%%]")
     b.add_argument("--require-calibration", action="store_true", help="exclusion rule: flag recordings without their own camera calibration")
-    b.add_argument("--tracking", action="store_true", help="fill short gaps by optical-flow tracking, as 'neon-rim map --tracking'")
+    b.add_argument("--tracking", action="store_true", help="fill short gaps by optical-flow tracking, as 'nrim map --tracking'")
     b.add_argument("--no-corrections", action="store_true",
                    help="ignore the reviewer's corrections (<reference image name>.corrections/<recording id>.jsonl, made in the plugin's Review fixations panel): the automatic result")
-    b.add_argument("--config", help="JSON file with settings (see 'neon-rim config')")
+    b.add_argument("--config", help="JSON file with settings (see 'nrim config')")
     b.add_argument("--missing-calibration", choices=["error", "typical", "none"], default="error")
     b.add_argument("--no-video", action="store_true", help="skip validation.mp4 per recording (contact sheet is still written)")
     b.add_argument("-q", "--quiet", action="store_true")

@@ -1,4 +1,4 @@
-"""Speed and accuracy of `neon-rim screen` modes on a real recording (development plan item 3).
+"""Speed and accuracy of `nrim screen` modes on a real recording (development plan item 3).
 
     python benchmarks/screening_benchmark.py decode REC --start-ns S --end-ns E
     python benchmarks/screening_benchmark.py run VARIANT REC REFS OUT --start-ns S --end-ns E --workers 8
@@ -10,7 +10,7 @@
 analysed reference x grid frame) and ``bench.json`` (times, machine, settings) to OUT/VARIANT.
 ``simulate`` replays coarse-to-fine (and, after ``votes``, the pre-selection that was measured and not
 kept, docs/testing.md 1k) on the baseline's results. Run one job at a time on an otherwise idle machine:
-timings are invalid when jobs share the CPU. The baseline can be run with an older neon-rim
+timings are invalid when jobs share the CPU. The baseline can be run with an older nrim
 (PYTHONPATH=<old src>); it then uses that code's defaults.
 """
 
@@ -28,23 +28,23 @@ from pathlib import Path
 
 import numpy as np
 
-import neon_rim
-from neon_rim import batch
-from neon_rim.pipeline import frame_range_for_window
-from neon_rim.recording import load_recording
+import nrim
+from nrim import batch
+from nrim.pipeline import frame_range_for_window
+from nrim.recording import load_recording
 
-# settings of each variant; "baseline" = every speed-up off (= `neon-rim screen --exhaustive`)
+# settings of each variant; "baseline" = every speed-up off (= `nrim screen --exhaustive`)
 OFF = {"coarse_step": None, "matching": "bf", "skip_unworn": False}
 VARIANTS = {
     "baseline": OFF,
     "coarse": {**OFF, "coarse_step": 12},
     "blas": {**OFF, "matching": "blas"},
     "skip-unworn": {**OFF, "skip_unworn": True},
-    "combined": {},  # the defaults of `neon-rim screen`
+    "combined": {},  # the defaults of `nrim screen`
 }
 
 
-def _window(args) -> tuple[int, int] | None:  # as `neon-rim screen --start-ns/--end-ns`
+def _window(args) -> tuple[int, int] | None:  # as `nrim screen --start-ns/--end-ns`
     if args.start_ns is None and args.end_ns is None:
         return None
     return (-(2**62) if args.start_ns is None else args.start_ns, 2**62 if args.end_ns is None else args.end_ns)
@@ -53,8 +53,8 @@ def _window(args) -> tuple[int, int] | None:  # as `neon-rim screen --start-ns/-
 def _machine() -> dict:
     return {"machine": platform.machine(), "cpu": subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
                                                                  text=True).stdout.strip() or platform.processor(),
-            "cores": os.cpu_count(), "python": platform.python_version(), "neon_rim": neon_rim.__version__,
-            "neon_rim_path": str(Path(neon_rim.__file__).parent)}
+            "cores": os.cpu_count(), "python": platform.python_version(), "nrim": nrim.__version__,
+            "nrim_path": str(Path(nrim.__file__).parent)}
 
 
 def cmd_decode(args) -> None:
@@ -81,7 +81,7 @@ def cmd_run(args) -> None:
     settings = VARIANTS[args.variant]
     missing = [k for k in settings if k not in params and settings[k] != OFF.get(k)]
     if missing:
-        raise SystemExit(f"this neon-rim has no {missing}: cannot run variant {args.variant}")
+        raise SystemExit(f"this nrim has no {missing}: cannot run variant {args.variant}")
     kwargs = {k: v for k, v in settings.items() if k in params}
     kept = {}
     original = batch.load_references
@@ -142,8 +142,8 @@ def cmd_votes(args) -> None:
 
     import cv2  # noqa: PLC0415
 
-    from neon_rim.config import LocalizerConfig  # noqa: PLC0415
-    from neon_rim.localization import FrameLocalizer  # noqa: PLC0415
+    from nrim.config import LocalizerConfig  # noqa: PLC0415
+    from nrim.localization import FrameLocalizer  # noqa: PLC0415
 
     p = _pairs(args.baseline)
     meta = json.loads((Path(args.baseline) / "screening_meta.json").read_text())
@@ -326,7 +326,7 @@ def main() -> None:
     s.add_argument("--coarse-step", type=int, default=12)
     s.add_argument("--step", type=int, default=3)
     s.add_argument("--min-t", type=int, default=6)
-    s.add_argument("--t", type=int, default=getattr(batch, "NEAR_HIT_INLIERS", None),  # absent in neon-rim < 0.5
+    s.add_argument("--t", type=int, default=getattr(batch, "NEAR_HIT_INLIERS", None),  # absent in nrim < 0.5
                    help="near-hit threshold for the pre-selection tables")
     c = sub.add_parser("compare")
     c.add_argument("baseline")

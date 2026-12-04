@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from neon_rim.recording import RecordingError, detect_format, load_cloud_recording, load_recording
+from nrim.recording import RecordingError, detect_format, load_cloud_recording, load_recording
 
 T0 = 1_760_000_000_000_000_000
 MS = 1_000_000

@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from neon_rim.help_texts import DOCS, HELP, help_markdown
+from nrim.help_texts import DOCS, HELP, help_markdown
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_docs_page_matches_help_texts():
-    # regenerate with: python -m neon_rim.help_texts > docs/plugin_help.md
+    # regenerate with: python -m nrim.help_texts > docs/plugin_help.md
     assert (ROOT / "docs" / "plugin_help.md").read_text() == help_markdown()
 
 

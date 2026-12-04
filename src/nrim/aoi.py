@@ -29,7 +29,7 @@ from .mapping import MAPPED, fixation_sample_indices
 from .report import gaze_dt_ms  # same sample duration as the gaze heatmap and report.html
 
 log = logging.getLogger(__name__)
-FORMAT = "neon-rim AOIs"
+FORMAT = "neon-rim AOIs"  # file tag from before the rename to NRIM; kept so saved AOI files stay readable
 # Okabe-Ito colours: distinguishable with colour-vision deficiencies
 COLORS = ("#e69f00", "#56b4e9", "#009e73", "#f0e442", "#0072b2", "#d55e00", "#cc79a7", "#000000")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -120,7 +120,7 @@ def load_aois(path: str | Path, width: int | None = None, height: int | None = N
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"cannot read AOI file {path}: {exc}") from exc
     if not isinstance(doc, dict) or doc.get("format") != FORMAT or not isinstance(doc.get("aois"), list):
-        raise ValueError(f"{path} is not a neon-rim AOI file (expected \"format\": \"{FORMAT}\" and a list \"aois\")")
+        raise ValueError(f"{path} is not a nrim AOI file (expected \"format\": \"{FORMAT}\" and a list \"aois\")")
     image = doc.get("image") or {}
     if width is not None and (image.get("width"), image.get("height")) != (width, height):
         raise ValueError(f"AOI file {path} was made for a {image.get('width')} x {image.get('height')} px image; "

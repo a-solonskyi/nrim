@@ -4,9 +4,9 @@ import cv2
 import numpy as np
 import pytest
 
-from neon_rim import checker
-from neon_rim.cli import main
-from neon_rim.synthetic import make_reference_image
+from nrim import checker
+from nrim.cli import main
+from nrim.synthetic import make_reference_image
 
 
 @pytest.fixture(scope="module")

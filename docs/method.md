@@ -225,7 +225,7 @@ changed; the automatic values stay in `fixations_mapped.csv`; `--no-corrections`
 * An action applies only to the result it was made on (same reference pixels; same automatic frame / fixation values);
   otherwise it is reported and its item is back in the list (*re-check*).
 
-**Review list** (`neon_rim/review.py`), computed from the automatic result, sorted by tier, then time; items that need a
+**Review list** (`nrim/review.py`), computed from the automatic result, sorted by tier, then time; items that need a
 re-check first:
 
 | tier | item | default threshold |

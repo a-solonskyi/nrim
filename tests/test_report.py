@@ -123,8 +123,8 @@ def test_report_screenshot(e2e_run, tmp_path):
 
 @needs_chrome
 def test_report_without_fixations(e2e_run, tmp_path):
-    from neon_rim.config import HeatmapConfig
-    from neon_rim.report import write_report
+    from nrim.config import HeatmapConfig
+    from nrim.report import write_report
 
     s = e2e_run.summary
     write_report(tmp_path, cv2_read(next(e2e_run.out_dir.glob("reference_image.*"))), e2e_run.gaze, None,

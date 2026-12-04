@@ -9,7 +9,7 @@ Per image (development plan item 7):
 * repetitiveness: share of details whose correct match is lost to the ratio test because another
   place in the same image looks almost the same (rows of identical products);
 * empty or transparent border;
-* simulated detectability: the synthetic Neon renderer (:mod:`neon_rim.synthetic`) places the image
+* simulated detectability: the synthetic Neon renderer (:mod:`nrim.synthetic`) places the image
   at several sizes and viewing angles into a Neon-like scene (lens distortion, noise, cluttered
   background) and the mapper's localizer must find it there.
 
@@ -382,7 +382,7 @@ def write_html(results: list[ReferenceCheck], out_path: str | Path, folder: str 
         advice = "".join(f"<li>{e(a)}</li>" for a in r.advice) or "<li>No problems found.</li>"
         cards.append(f"<div class='card'><h3>{e(r.name)} <span class='light {r.rating}'>{r.rating}</span></h3>"
                      f"<div class='stats'>{e(r.detectability())}</div><ul>{advice}</ul>{imgs}</div>")
-    footer = (f"<h2>Settings</h2><p class='stats'>neon-rim {e(__version__)}; analysis resolution of the simulated frames "
+    footer = (f"<h2>Settings</h2><p class='stats'>nrim {e(__version__)}; analysis resolution of the simulated frames "
               f"{100 * cfg.scene_scale:.0f} %; created {datetime.now(timezone.utc).isoformat(timespec='seconds')}.</p>")
     page = (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>Reference image check</title><style>{_CSS}{_EXTRA_CSS}</style></head><body><main>"

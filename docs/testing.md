@@ -37,7 +37,7 @@ pupil-labs-neon-recording 2.1.6, Neon Player 6.1.1 (source, commit 4fc220a).
 Set up 2026-11-24 on the user's Mac (Apple Silicon, macOS) so that `tests/test_plugin.py` runs
 there instead of being skipped. Neon Player 6.1.1 is installed from source with **its own locked
 dependencies** (`uv.lock`) in a separate environment next to the project (not inside the git
-repo); neon-rim is added to it as an editable install. The project's `.venv` is unchanged.
+repo); nrim is added to it as an editable install. The project's `.venv` is unchanged.
 
 ```bash
 cd ..                                          # the folder that contains this repository
@@ -49,8 +49,8 @@ python3.12 -m venv .venv                       # Neon Player requires Python >= 
 .venv/bin/uv pip install --python .venv/bin/python -e "../neon-reference-image-mapper[native,test,video]"
 ```
 
-Adding neon-rim changed none of Neon Player's locked packages (checked with `uv pip freeze`
-before/after; only neon-rim, pytest, iniconfig, pluggy, pygments were added).
+Adding nrim changed none of Neon Player's locked packages (checked with `uv pip freeze`
+before/after; only nrim, pytest, iniconfig, pluggy, pygments were added).
 
 Run (from `neon-reference-image-mapper/`; the plugin tests use `sys.executable`, so pytest must
 be started with this environment's Python):
@@ -71,7 +71,7 @@ Environment: Python 3.12.16, Neon Player 6.1.1 (commit 4fc220a), PySide6 6.11.0,
 Note: on macOS the Neon Player environment prints `objc: Class AVFFrameReceiver is implemented in
 both .../av/.dylibs/libavdevice... and .../cv2/.dylibs/libavdevice...` at start-up. It comes from
 Neon Player's own locked dependencies (PyAV and opencv-python both bundle FFmpeg), not from
-neon-rim; it did not affect any test.
+nrim; it did not affect any test.
 
 ## 1c. Plugin settings layout (development plan 4d, 2026-11-24)
 
@@ -107,7 +107,7 @@ outside git):
 
 | item | what |
 |---|---|
-| `cat_study/` | native Neon recording (open it in Neon Player or pass it to `neon-rim map`) |
+| `cat_study/` | native Neon recording (open it in Neon Player or pass it to `nrim map`) |
 | `cat.jpg` | reference image for this recording; the image is in view at about **2:15 - 2:40** of the video |
 
 Use it for manual and real-data checks of the plugin and the CLI (e.g. set the export window to
@@ -120,7 +120,7 @@ Changes: a **?** button next to every setting (the property's usual widget plus 
 `property_params(widget=Help())`) and one under the button row; **Help** in the plugin header
 (Neon Player's `header_action`). Both open one help window (Markdown in a `QTextBrowser`; since
 2026-11-25 a "?" opens a pop-up instead, see below). The
-texts live in `src/neon_rim/help_texts.py`; `docs/plugin_help.md` is generated from it, and the
+texts live in `src/nrim/help_texts.py`; `docs/plugin_help.md` is generated from it, and the
 installer now also copies `docs/*.md` next to the plugin so the Help window links work offline.
 
 | check | how | result |
@@ -177,8 +177,8 @@ through `MapperConfig.heatmap`, covered by `test_heatmap_settings`).
 
 ## 1g. Interactive HTML report (development plan 4c, 2026-11-25)
 
-Changes: every export (`neon-rim map`, the plugin's *Export*) writes `report.html`
-(`src/neon_rim/report.py` + `report_template.html`; description in `docs/output_format.md`).
+Changes: every export (`nrim map`, the plugin's *Export*) writes `report.html`
+(`src/nrim/report.py` + `report_template.html`; description in `docs/output_format.md`).
 
 | check | how | result |
 |---|---|---|
@@ -200,12 +200,12 @@ Not checked: very long windows (size estimated, not measured), the page on a pho
 
 ## 1h. Reference image checker (development plan 7, 2026-11-25)
 
-Changes: `src/neon_rim/checker.py`, CLI `neon-rim check-references FOLDER [-o reference_check.html]
+Changes: `src/nrim/checker.py`, CLI `nrim check-references FOLDER [-o reference_check.html]
 [--scene-scale]` (one HTML page for the folder; columns in `docs/output_format.md`), and a warning in
 the plugin. Per image: resolution, SIFT features of the mapper's own `ReferenceModel` and their
 spread (texture map), sharpness (variance of the Laplacian on textured blocks), repeated detail
 (correct match lost to the ratio test because of a look-alike elsewhere in the image), empty or
-transparent border, and a **simulated detectability test**: `neon_rim.synthetic` renders the image
+transparent border, and a **simulated detectability test**: `nrim.synthetic` renders the image
 into static Neon-like views (1600 x 1200, lens distortion, noise, vignetting, cluttered background;
 new `SyntheticScene.set_static_view` / `set_reference`, the trajectory code is unchanged) at 6 sizes
 (long side 50-5 % of the frame width, frontal) and 4 angles (30-70 deg at 30 %), and the mapper's
@@ -241,7 +241,7 @@ characters made the panel scroll sideways by 3 px.
 lists the 9 images with at least one found frame in `screening_summary.csv`. Outcome "found" =
 found by that screening, which also depends on whether the participant ever looked at the object.
 
-Full resolution (`neon-rim check-references`, default, as for `neon-rim map`):
+Full resolution (`nrim check-references`, default, as for `nrim map`):
 
 | traffic light | found (9) | not found (31) |
 |---|---|---|
@@ -284,7 +284,7 @@ packshots) in a real recording - no such labelled set exists yet.
 
 ## 1i. AOIs and AOI statistics (development plan 1, 2026-11-26)
 
-Changes: `src/neon_rim/aoi.py` (AOI file `<image name>.aois.json`, point-in-polygon, metrics);
+Changes: `src/nrim/aoi.py` (AOI file `<image name>.aois.json`, point-in-polygon, metrics);
 `config.aoi` (`fixation_rule` position/samples, `min_sample_fraction`, `margin_px`); every run with
 AOIs writes `aoi_metrics.csv` (per AOI), `aoi_fixations.csv` (per fixation x AOI) and `aois.json`,
 draws the AOI outlines on the heatmap, fixation and scanpath PNGs, and adds an AOI layer and table
@@ -299,7 +299,7 @@ unchanged; all earlier tests pass) and the AOI metrics. Definitions: `docs/outpu
 |---|---|---|
 | metric definitions | `test_metrics_on_handmade_data`, `test_metric_options_and_missing_fixations`: 10 fixations, 21 gaze samples, 3 AOIs (two overlapping, one never fixated), every value worked out by hand: TTFF of a fixation already in progress at the window start (0), censoring, visits ended by an off-AOI and by an unmapped fixation, overlap counted for both AOIs, partially mapped = unknown, *samples* rule, 2-px margin, no fixation data (NA), nothing mapped (shares NA, not 0) | all equal |
 | point in polygon | `test_contains_matches_opencv_and_handles_margin`: 20,000 random points, concave polygon, with and without margin, vs. OpenCV `pointPolygonTest` | identical |
-| **acceptance: metrics vs. ground truth** | `test_aoi_metrics_match_ground_truth`: synthetic e2e recording (4 s, look-away, occluder), 8 AOIs: 2 x 2 grid, an overlapping rectangle, a triangle, a corner never looked at, one reaching off the image (gaze on the wall). True values from the generator's exact positions and fixation timings, assigned with OpenCV (independent of `neon_rim.aoi`), over the observed data (mapped samples / fixations) | **all equal exactly** for all 8 AOIs: fixations, total and first fixation duration, time to first fixation (difference 0; required <= 1 sample interval = 5 ms), visits, revisits, censoring, gaze samples and dwell. The test also counts samples whose mapping error exceeds their distance to an AOI outline (the only ones that could be assigned differently): 0. Covered: AOIs with 0-4 fixations, 2 visits, 67 off-image samples in an AOI |
+| **acceptance: metrics vs. ground truth** | `test_aoi_metrics_match_ground_truth`: synthetic e2e recording (4 s, look-away, occluder), 8 AOIs: 2 x 2 grid, an overlapping rectangle, a triangle, a corner never looked at, one reaching off the image (gaze on the wall). True values from the generator's exact positions and fixation timings, assigned with OpenCV (independent of `nrim.aoi`), over the observed data (mapped samples / fixations) | **all equal exactly** for all 8 AOIs: fixations, total and first fixation duration, time to first fixation (difference 0; required <= 1 sample interval = 5 ms), visits, revisits, censoring, gaze samples and dwell. The test also counts samples whose mapping error exceeds their distance to an AOI outline (the only ones that could be assigned differently): 0. Covered: AOIs with 0-4 fixations, 2 visits, 67 off-image samples in an AOI |
 | found on the way | first test layout | an AOI edge at y = 400 px lay 1 px from two fixations on the synthetic occluder (35 samples within their mapping error of the edge); moved to y = 500. The test now fails if more than 3 samples or any fixation lie within their mapping error of an AOI outline |
 | outputs | `test_aoi_outputs` | columns = data dictionary; TRUE/FALSE and empty cells for R; `aois.json` = AOIs used; `summary.json` `aois` and `config.aoi`; outlines on `scanpath.png` and `heatmap_fixation_duration.png` (not on the run without AOIs); runs without AOI file unchanged (`aois: null`) |
 | re-export into the same folder | `test_cli_aoi_grid_and_bad_aoi_file` | found in review: an export without AOIs left the previous `aoi_metrics.csv` behind (the report and the plugin would have shown it). Fixed: AOI files of an earlier export are removed first; tested |
@@ -348,7 +348,7 @@ the PNG figures (OpenCV's font: shown as "?"; plugin, report and CSV are fine). 
 
 ## 1j. Batch processing of a whole study (development plan 2, 2026-11-27)
 
-Changes: `src/neon_rim/study.py` and CLI `neon-rim batch STUDY REFERENCES -o OUT [--participants CSV]`
+Changes: `src/nrim/study.py` and CLI `nrim batch STUDY REFERENCES -o OUT [--participants CSV]`
 (definitions: `docs/output_format.md`, section "Study"). `pipeline.localize_frames` accepts several
 localizers/tables (one decode and one SIFT detection per frame for all references; with one reference the
 behaviour is unchanged) and `pipeline.load_cached_table` is the cache check shared with `get_localization`.
@@ -374,8 +374,8 @@ participants.csv row without a recording; plus a folder that is not a recording.
 | quality table | same tests | coverage values = each run's `summary.json`; worn 100 %, calibration present; the never-shown image has localization coverage 0 %, the poster > 95 % |
 | rules and pooling without processing again | `test_rerun_with_rules_and_observation_pooling` (copy of the output) | all 6 recordings skipped; `--min-localization 50 --min-worn 90`: exactly the rows of the absent image flagged (`localization coverage 0.0 % < 50 %`), kept in `gaze_mapped.csv` with `excluded = TRUE`, left out of the maps; a stale heatmap file of an earlier run is removed |
 | settings | `test_level_and_changed_settings`, `test_quality_rules`, `test_participants_csv_validation`, `test_find_recordings` | `--level 1` -> every 6th frame at 50 %, `--level 2` -> 3rd at 75 % (same table as the plugin); same settings skipped, other level processed again; `--start-event/--end-event` sets the window; a recording without the event fails with that reason; participants.csv: missing `recording id`, duplicates, column names used by the outputs refused; values kept as written (`007`); discovery: nested, hidden folders and the output folder skipped, nothing below a recording searched |
-| report | `test_study_report`; screenshots in headless Chrome (synthetic study and real recording) | found on the way and fixed: the full error text of a failed recording widened the quality table so that its right half was cut off (now in the warnings list only); the per-recording *report* links were dark blue on the dark theme; the study name was empty for `neon-rim batch . ...` |
-| **real recording** | `neon-rim batch . cat.jpg -o <scratch> --level 3 --no-video` in `../reference studies/` (user's Mac, 11 cores) | 1 recording found (`cat_study`; the image folder `p004_references` ignored); 2,530 of 5,059 frames analysed in 207 s; localization coverage 7.8 % (the cat is in view ~25 s of 2.9 min), mapping coverage 7.4 %, worn 94.7 %, calibration present; second run: skipped; files of the study folder unchanged (sizes and modification times, `.neon_player/` excluded); `cat.aois.json` contains no AOIs, so `aoi_metrics.csv` has 0 rows (correct) |
+| report | `test_study_report`; screenshots in headless Chrome (synthetic study and real recording) | found on the way and fixed: the full error text of a failed recording widened the quality table so that its right half was cut off (now in the warnings list only); the per-recording *report* links were dark blue on the dark theme; the study name was empty for `nrim batch . ...` |
+| **real recording** | `nrim batch . cat.jpg -o <scratch> --level 3 --no-video` in `../reference studies/` (user's Mac, 11 cores) | 1 recording found (`cat_study`; the image folder `p004_references` ignored); 2,530 of 5,059 frames analysed in 207 s; localization coverage 7.8 % (the cat is in view ~25 s of 2.9 min), mapping coverage 7.4 %, worn 94.7 %, calibration present; second run: skipped; files of the study folder unchanged (sizes and modification times, `.neon_player/` excluded); `cat.aois.json` contains no AOIs, so `aoi_metrics.csv` has 0 rows (correct) |
 
 | suite | command | result |
 |---|---|---|
@@ -391,15 +391,15 @@ The user's batch run and study report check on real recordings: section 1n (2026
 
 ## 1k. Faster screening (development plan 3, 2026-11-27)
 
-Changes (`src/neon_rim/batch.py`, `localization.py`, `cli.py`; definitions in `docs/output_format.md`,
-section "Screening"): `neon-rim screen` is **fast by default**: *coarse-to-fine* (every 12th frame with
+Changes (`src/nrim/batch.py`, `localization.py`, `cli.py`; definitions in `docs/output_format.md`,
+section "Screening"): `nrim screen` is **fast by default**: *coarse-to-fine* (every 12th frame with
 every image, then every 3rd frame within 12 frames of each frame where an image was found or nearly
 found, >= 8 inliers, for that image, until no new ones; `--coarse-step`, `--near-hit`) and feature
 matching by **one matrix product** (`FrameLocalizer(blas=True)`: the brute-force matches up to
 floating-point rounding). `--exhaustive` turns every speed-up off (v0.4 behaviour, identical CSVs);
 `--skip-unworn` is opt-in. Frames never compared with an image are *not analysed* (own column), never
 "not found"; the fast mode's summary has explicit denominators and the report header states the mode.
-`neon-rim batch`, `pipeline.localize_frames` and the plugin are unchanged. Benchmark script:
+`nrim batch`, `pipeline.localize_frames` and the plugin are unchanged. Benchmark script:
 `benchmarks/screening_benchmark.py` (`decode`, `run`, `votes`, `simulate`, `compare`; outputs in the
 git-ignored `results/screening_bench/`).
 
@@ -412,7 +412,7 @@ found on 2026-11-19, in 34 image x frame pairs: ...764 (8 frames), ...778 (2), .
 with `cat.jpg` (one image; cannot judge pre-selection). Recordings were only read (check at the end).
 
 **Machine and protocol.** Apple M3 Pro, 11 cores (5 performance + 6 efficiency), 18 GB, on mains
-power; Python 3.13.3, OpenCV 5.1.0, NumPy 2.5.5 (Accelerate BLAS); neon-rim 0.4.0 (baseline: commit
+power; Python 3.13.3, OpenCV 5.1.0, NumPy 2.5.5 (Accelerate BLAS); nrim 0.4.0 (baseline: commit
 f24c70f, a frozen copy; all other runs: f24c70f + this change); `--workers 8`; one job at a time. The
 user's desktop applications stayed open (browser, Finder: about one core; load average 4-20 during the
 runs). Time = `screening_seconds` (frame analysis incl. decoding) and wall time of the whole call.
@@ -538,7 +538,7 @@ the only lost pair is again ...764 at 6111; no new pairs; inliers identical on t
 per image identical gaze samples and fixations (...764: 9 -> 8 frames, visible 2.2 -> 2.1 s). The
 single-frame ...757 (25 inliers) and the two-frame ...690 were found. 3,128 of 10,216 grid frames were
 analysed; the refinement rounds 3-6 took ~13 s each for 2-10 frames (decoding their whole span; marked
-as a shortcut in `batch.py`). Re-run with the final code through the CLI (`neon-rim screen ... --workers 8`,
+as a shortcut in `batch.py`). Re-run with the final code through the CLI (`nrim screen ... --workers 8`,
 default options): the three CSVs byte-identical, 5.6 min; the report text differs only in the run time and
 the footer wording.
 
@@ -575,7 +575,7 @@ hard to read. Changes in `report.html`: a table of facts at the top (recording, 
 "9 of 40", frames analysed, method, screening time); every section can be collapsed (`<details open>`: the
 browser's arrow next to the heading; also *How to read this*, now a bulleted list); the overview table may
 be wider than the text column (up to 1,600 px; its headers wrap in narrow windows); under *Settings* a FAQ of
-terminal commands with this run's paths (how to run them, `neon-rim map` / `--full`, `--exhaustive` on the
+terminal commands with this run's paths (how to run them, `nrim map` / `--full`, `--exhaustive` on the
 same frames and window, `check-references`, `--start-event` / `--start-ns`, `--skip-unworn`, `--workers` /
 `--step`, where the CSVs are explained).
 
@@ -592,18 +592,18 @@ browser and led to the layout changes above); a recording with long unworn perio
 measured where it would matter); other
 machines - the matrix product's gain depends on the BLAS (Apple Accelerate here; untested with OpenBLAS
 on Linux/Windows); `--full` together with the fast mode on real data. Not done (follow-ups): the same
-matrix-product matching for `neon-rim map` / `batch` (out of scope here); decoding only around the
+matrix-product matching for `nrim map` / `batch` (out of scope here); decoding only around the
 frames a refinement round needs; candidate 5 (plugin button "Screen folder of images") deferred.
 
 ## 1l. Filling gaps during head movement (development plan 6, 2026-11-27)
 
-Changes: new `src/neon_rim/tracking.py` (method: `docs/method.md` 2b); `TrackingConfig` in `config.py` (section
+Changes: new `src/nrim/tracking.py` (method: `docs/method.md` 2b); `TrackingConfig` in `config.py` (section
 `tracking` of the config file, **off by default**); status `tracked` (`localization.py`) used for mapping like
 `localized` (`mapping.py`: column `mapped via tracked frame` in `gaze_mapped.csv`, `tracked gaze samples` in
 `fixations_mapped.csv`); tracking columns in `frame_localizations.csv`, summary keys, data dictionary rows
 (`schema.py`), amber tracked frames in `report.html` (timeline and numbers) and in the validation views
-(`validation.py`; `neon-rim frame` shows frames as exported); `neon-rim map --tracking`, `neon-rim batch --tracking`,
-`neon-rim config` lists the section; plugin setting *Fill gaps* with its "?" text (`help_texts.py` =
+(`validation.py`; `nrim frame` shows frames as exported); `nrim map --tracking`, `nrim batch --tracking`,
+`nrim config` lists the section; plugin setting *Fill gaps* with its "?" text (`help_texts.py` =
 `docs/plugin_help.md`). `synthetic.py`: `Scenario.head_turns` (quick head turns; empty by default, so every existing
 synthetic recording is unchanged). `benchmarks/run_benchmarks.py`: scenarios `head_turns`, `strong_blur`,
 `occluder_turns`, options `--tracking` and `--bonus`. Every column and status: `docs/output_format.md`, section
@@ -745,16 +745,16 @@ measurement, as the default decided. The recording folder was only read (snapsho
 | check | test | result |
 |---|---|---|
 | off = v0.4.0, byte for byte | `test_outputs_without_tracking_equal_v040` | passed (OpenCV 5.1 and 4.13) |
-| off by default; config file; `neon-rim config` lists it | `test_config_off_by_default`, `tests/test_cli.py::test_config_command_roundtrip` | passed |
+| off by default; config file; `nrim config` lists it | `test_config_off_by_default`, `tests/test_cli.py::test_config_command_roundtrip` | passed |
 | gaps: both sides localized, inside the range, skipped-only runs ignored | `test_find_gaps` | passed |
 | accuracy in a gap of sharp frames, nearer side, values of the checks, never in the look-away | `test_gap_filled_as_accurately_as_localized` | passed |
 | inconsistent side (3 scene px off) -> `tracking_sides_disagree`; too long -> `tracking_gap_too_long`, no values | `test_inconsistent_or_long_gaps_are_rejected_with_reasons` | passed; fails with the agreement check disabled (checked) |
 | mapping through tracked frames and the flag (interpolate, nearest); no column without tracking | `test_tracked_frames_are_mapped_and_marked` | passed |
 | export: statuses, columns documented, rows without tracked frames equal to the run without tracking, gaze through tracked frames within the tolerance, fixation counts, summary keys, video with every frame | `test_export_with_tracking` | passed |
 | report: amber frames and rows; numbers in headless Chrome equal summary.json | `test_report_shows_tracked_frames`, `test_report_tracked_numbers_equal_csv` | passed |
-| CLI `map --tracking`; `neon-rim frame` shows a tracked frame in amber | `test_cli_tracking_and_frame_command` | passed |
+| CLI `map --tracking`; `nrim frame` shows a tracked frame in amber | `test_cli_tracking_and_frame_command` | passed |
 | negative control | `test_negative_control_has_no_tracked_frames` | passed |
-| `neon-rim batch --tracking` passes the setting to the study | `test_batch_tracking_flag` | passed |
+| `nrim batch --tracking` passes the setting to the study | `test_batch_tracking_flag` | passed |
 | plugin: *Fill gaps* with "?" (17 controls), export with it on in Neon Player's `--job` mode, cache unchanged | `tests/test_plugin.py` | passed (Neon Player env): every control has its "?", the panel shows nothing truncated; the export with *Fill gaps* on writes `config.tracking`, the tracking columns and the "Fill gaps:" line of the status message; the plugin's localization cache stays byte-identical |
 
 | suite | command | result |
@@ -766,7 +766,7 @@ Recording folder unchanged: `cat_study` (incl. its `.neon_player/`), `cat.jpg` a
 entries, sizes and modification times after all runs as before the first one.
 
 Not checked: tracked-frame accuracy on real data (no ground truth; with the defaults nothing was tracked there); the
-*Fill gaps* checkbox in the real Neon Player window (only offscreen and in `--job` mode); `neon-rim batch --tracking`
+*Fill gaps* checkbox in the real Neon Player window (only offscreen and in `--job` mode); `nrim batch --tracking`
 on a study (only that the flag reaches the study's settings; each recording is then mapped by the tested pipeline). Noticed, not changed: the report timeline's green and red frame colours are hard to tell
 apart with red-green colour blindness (validator: deutan Delta E 4.1); changing them would change every existing
 report, so it is left for a separate decision.
@@ -780,12 +780,12 @@ correction is applied only to the automatic result it was made on (else *re-chec
 frame(s) / place / cannot place / undo with fixed reasons + note; new columns only with a correction in effect; review in the
 existing *Reference view*; reviewer's name in *File > Global settings*; second reviewer and Cohen's kappa later.
 
-Changes: new `src/neon_rim/review.py` (log, `apply_corrections`, `review_queue`, `ReviewSession` without Qt); frame status
+Changes: new `src/nrim/review.py` (log, `apply_corrections`, `review_queue`, `ReviewSession` without Qt); frame status
 `rejected_in_review` (`localization.py`), mapping method `manual` and the table's `review` column (`mapping.py`);
 `pipeline.map_recording` (the automatic result, shared by `run` and the plugin's review), `run(corrections="auto")`;
 `corrections.csv`, review columns and descriptions (`schema.py`), `corrected` / `corrected fixations` (`aoi.py`), dashed
 rings (`viz.py`), violet badge and rings (`validation.py`), placeholders filled only with corrections (`report.py`,
-`report_template.html`); CLI `--no-corrections` (map, batch), `neon-rim map` prints the corrections, `neon-rim frame` shows
+`report_template.html`); CLI `--no-corrections` (map, batch), `nrim map` prints the corrections, `nrim frame` shows
 rejected frames and placed fixations as exported; batch: per-recording fingerprint includes the recording's logs. Plugin:
 *Review* mode in the *Reference view* (list, scene crop, reasons, note, buttons, keys A / R / Shift+R / C / N / Shift+N /
 , / . / Cmd+Z / F, click places, pinch / Cmd+scroll zoom), global setting *Reviewer*, "?" text *Review and corrections*
@@ -796,19 +796,19 @@ tables, README.
 
 | check | test | result |
 |---|---|---|
-| no log -> every output byte-identical to the current version (= neon-rim 0.4.0) | `tests/test_tracking.py::test_outputs_without_tracking_equal_v040` (unchanged digests) | passed, both environments |
+| no log -> every output byte-identical to the current version (= nrim 0.4.0) | `tests/test_tracking.py::test_outputs_without_tracking_equal_v040` (unchanged digests) | passed, both environments |
 | undo restores the original exactly: after placing, rejecting and accepting, then undoing all, every file (incl. report.html, figures, validation.mp4) byte-identical to the automatic export; only `corrections.csv` and `summary.json` `corrections` remain (audit trail) | `test_undo_restores_automatic_outputs` | passed |
 | a fixation in a gap placed at its true position: fixation-based AOI metrics equal those of the fully localized recording; marked, automatic values kept, its samples never get the point | `test_place_fixation_in_gap_gives_ground_truth_aoi_metrics` | passed |
-| rejecting a correct frame unmaps exactly the samples mapped through it; homography kept; cache unchanged; `neon-rim frame` shows it violet | `test_reject_frame_unmaps_exactly_its_samples` | passed |
+| rejecting a correct frame unmaps exactly the samples mapped through it; homography kept; cache unchanged; `nrim frame` shows it violet | `test_reject_frame_unmaps_exactly_its_samples` | passed |
 | moving a mapped fixation: its own samples `rejected_in_review`, automatic position kept; validation view marks it | `test_move_fixation_rejects_its_samples` | passed |
 | changed reference image / automatic result -> not applied, reported, item first in the list as *re-check* | `test_stale_corrections_are_not_applied` | passed |
 | queue tiers 1-4, dispersion floor | `test_review_queue_tiers` | passed |
 | log: latest action per item, undo brings the previous back, unreadable line refused, reviewer required | `test_log_effective_undo_and_validation`, `test_session_accept_frames_and_cannot_place` | passed |
-| same log -> identical outputs from `neon-rim map` and `neon-rim batch`; `--no-corrections`; batch skips unchanged, re-runs a recording when its log changes; recordings only read | `test_map_and_batch_use_the_same_corrections` | passed |
+| same log -> identical outputs from `nrim map` and `nrim batch`; `--no-corrections`; batch skips unchanged, re-runs a recording when its log changes; recordings only read | `test_map_and_batch_use_the_same_corrections` | passed |
 | report: placed fixations and rejected frames; numbers in headless Chrome equal `summary.json`; a report without corrections has none of it | `test_report_marks_corrections` | passed |
 | scripted Qt test of the Review panel: list grouped by tier, arrow keys, click = place, A, R and the reason menus (note), Cmd+Z, C, N / Shift+N, comma / period, Shift+R, Cmd+wheel zoom, - / Fit / +, F, the scene square, "?", *More* > fixation at the playhead, the frame's result in words, timeline row *Review* (markers, ring, tooltip, right-click); the log then applied by an export | `tests/test_plugin.py::test_review_panel` | passed (Neon Player env; also on the native macOS platform) |
 | the plugin's review computes exactly what its Export computes; refuses while frames of the export window are not analysed | `tests/test_plugin.py::test_review_session_equals_export` | passed (Neon Player env) |
-| Export in Neon Player's `--job` mode applies a log next to the image exactly as `neon-rim map` (gaze, fixations, frames, AOI metrics, corrections.csv byte-identical); plugin cache unchanged | `tests/test_plugin.py::test_headless_neon_player_jobs` (step 6) | passed (Neon Player env) |
+| Export in Neon Player's `--job` mode applies a log next to the image exactly as `nrim map` (gaze, fixations, frames, AOI metrics, corrections.csv byte-identical); plugin cache unchanged | `tests/test_plugin.py::test_headless_neon_player_jobs` (step 6) | passed (Neon Player env) |
 | every new column documented | `test_place_fixation_in_gap...` (headers vs `data_dictionary(review=True)`), `docs/output_format.md` | passed |
 
 Found on the way: (1) the first queue rule "dispersion > 2x the median" flagged 1-px fixations on synthetic data (median
@@ -818,7 +818,7 @@ from the in-memory one: tests compare runs made from the same cache; the product
 1e-9 for homographies), so a review made from the cache applies to an export without it.
 
 **Real recording** (`cat_study`, window 1:40-2:45 = `--start-ns 1795085885276000000 --end-ns 1795085950276000000`, level 5,
-localizations of a `neon-rim map` run in the scratch folder; the log in the scratch folder, not next to `cat.jpg`): the list has
+localizations of a `nrim map` run in the scratch folder; the log in the scratch folder, not next to `cat.jpg`): the list has
 **39 items** - tier 1: 20 (15 not localized, 5 partially mapped; all 9 fixations of the three gaps at frames 4184-4267), tier 2:
 4, tier 3: 9, tier 4: 6 frame runs; building it 0.05 s, every action 0.05 s; an export with 6 frames rejected and one fixation
 placed: 40 gaze samples unmapped, nothing not applied; after *revert all* the CSVs equal the automatic export. Recording
@@ -941,17 +941,35 @@ user's result files are not stored in the repository.
 |---|---|
 | validation on real data | passed: reference images that are 2D photos of flat stimuli and 2D photos of 3D objects (`cat.jpg`: a cat-shaped pillow); more stimulus types are to be validated in later versions |
 | Pupil Cloud downloads | passed: `cat_study` and `p004` downloaded from Pupil Cloud itself, processed like the native recordings |
-| batch processing | passed: `neon-rim batch` on real recordings with a folder of reference images |
+| batch processing | passed: `nrim batch` on real recordings with a folder of reference images |
 | study report | passed: the study's `report.html` opened and checked (a self-contained HTML file; no browser-specific features) |
 | Review panel (plan item 5) | passed: manual test in Neon Player (1m, *Manual test done*) |
 | platform | macOS: supported (plugin in the packaged Neon Player 6.1.1, CLI). **Windows: untested.** |
 
-Release: version 0.9.0 (`pyproject.toml`, `neon_rim.__version__`); the plugin zip is built with
-`python tools/install_plugin.py --zip reference_image_mapper_plugin.zip`. The version is part of the
+Release: version 0.9.0 (`pyproject.toml`, `nrim.__version__`); the plugin zip is built with
+`python tools/install_plugin.py --zip nrim_plugin.zip`. The version is part of the
 localization cache key, so the first run after the update localizes again (once per recording x image).
 The golden test of the 0.4.0 outputs (`test_outputs_without_tracking_equal_v040`) now treats the version string like
 the creation time (`tests/conftest.py`, `output_digest`). Suites: project `.venv` 143 passed, 2 skipped; Neon Player env
 165 passed.
+
+## 1o. Rename to NRIM 2D (v0.9.1, 2026-12-04)
+
+Requested by Pupil Labs in the review of the plugin-directory PR (pupil-labs/neon-player-plugins#4): the old
+name was too close to Pupil Cloud's Reference Image Mapper. Now *NRIM 2D* (NRIM is Not a Reference Image
+Mapper): plugin label and windows, CLI `nrim`, Python package `nrim`, plugin folder `nrim_plugin`, zip
+`nrim_plugin.zip`, export subfolder `<export folder>/nrim/`, repository `a-solonskyi/nrim`. Kept on purpose:
+the plugin class name `ReferenceImageMapperPlugin` (Neon Player keys plugin settings and the cache folder by
+it) and the file tags `neon-rim AOIs` / `neon-rim corrections 1` (saved AOIs and corrections stay readable).
+`tools/install_plugin.py` removes an old `plugins/reference_image_mapper` folder (same class: two copies
+would clash). The golden digests of v0.4.0 (`tests/data/tracking_off_v040`) are compared with the new names
+mapped back (`tests/conftest.py`, `old_names`).
+
+Results: project `.venv` 142 passed, 2 skipped (`-m "not slow"`, before the digest fix 1 failed as
+expected); Neon Player env, full `pytest`: **165 passed**. UI tests of `test_plugin.py` on
+`QT_QPA_PLATFORM=cocoa`: no crash; 3 pixel/timing assertions fail (AOI label contrast, review panel, AOI
+editor or status box), and the same 3 fail on the pre-rename commit b15bb62 - not caused by the rename,
+not investigated further.
 
 ## 2. Benchmark (synthetic recordings with exact ground truth)
 

@@ -84,7 +84,7 @@ class MappingConfig:
 HEATMAP_PALETTES = ("blue", "orange", "green", "purple", "grey", "viridis", "magma", "inferno", "cividis")
 
 
-# Speed/accuracy levels of the plugin and `neon-rim batch --level`: (analyse every n-th frame,
+# Speed/accuracy levels of the plugin and `nrim batch --level`: (analyse every n-th frame,
 # analysis resolution, description). Measured on synthetic recordings (docs/testing.md): relative to
 # level 5, the time per recording frame was ~0.6x (4), ~0.3x (3), ~0.22x (2), ~0.07x (1). With fast
 # head motion the median gaze error grew from 0.6 px (5) to ~1.8 px (3), ~3.3 px (2) and ~14 px (1);
